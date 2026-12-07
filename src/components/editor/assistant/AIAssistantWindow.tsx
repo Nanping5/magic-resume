@@ -320,8 +320,8 @@ export function AIAssistantWindow() {
                     <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span className="truncate text-foreground/90 font-medium">
                       {textModel.provider === OFFICIAL_AI_PROVIDER
-                        ? `${t("modelOfficial")} · ${textModel.name}`
-                        : textModel.name}
+                        ? `${t("modelOfficial")} · ${textModel.name || textModel.model}`
+                        : textModel.name || textModel.model}
                     </span>
                   </div>
                   <button
@@ -872,7 +872,10 @@ export function AIAssistantWindow() {
 
       {/* Batch Preview & Confirmation Dialog */}
       <Dialog open={batchPreviewOpen} onOpenChange={setBatchPreviewOpen}>
-        <DialogContent className="sm:max-w-[720px] max-h-[85vh] flex flex-col">
+        <DialogContent
+          overlayClassName="z-[70]"
+          className="z-[70] w-[92vw] sm:max-w-[760px] max-h-[85vh] flex flex-col"
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
               <Layers className="h-4 w-4 text-primary" />
