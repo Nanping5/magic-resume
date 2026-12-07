@@ -8,11 +8,17 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml ./
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+ENV PUPPETEER_SKIP_DOWNLOAD=1 \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com
 
 FROM deps AS builder
 ARG VITE_ORCA_APP_ID
+ARG VITE_SITE_URL
 ENV VITE_ORCA_APP_ID=$VITE_ORCA_APP_ID
+ENV VITE_SITE_URL=$VITE_SITE_URL
+ENV NODE_OPTIONS=--max-old-space-size=1280
 COPY . .
 RUN pnpm run build && pnpm prune --prod
 
@@ -22,6 +28,8 @@ WORKDIR /app
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodeapp
+RUN sed -i -E 's#https://[^/]*alpinelinux\.org#https://mirrors.aliyun.com/alpine#g' /etc/apk/repositories \
+    && apk add --no-cache chromium fontconfig font-dejavu font-noto-cjk
 RUN mkdir -p /app/data && chown -R nodeapp:nodejs /app/data
 
 COPY --from=builder /app/node_modules ./node_modules

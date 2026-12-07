@@ -3,8 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        - VITE_SITE_URL=${VITE_SITE_URL:-https://resume.liuxu.icu}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
@@ -22,6 +24,9 @@ services:
       - OFFICIAL_AI_TEXT_MODEL=${OFFICIAL_AI_TEXT_MODEL:-}
       - OFFICIAL_AI_PDF_MODEL=${OFFICIAL_AI_PDF_MODEL:-}
       - OFFICIAL_AI_PDF_MODE=${OFFICIAL_AI_PDF_MODE:-}
+      - OFFICIAL_AI_DISPLAY_NAME=${OFFICIAL_AI_DISPLAY_NAME:-}
+      - OFFICIAL_AI_TEXT_MODEL_NAME=${OFFICIAL_AI_TEXT_MODEL_NAME:-}
+      - OFFICIAL_AI_PDF_MODEL_NAME=${OFFICIAL_AI_PDF_MODEL_NAME:-}
       - OFFICIAL_AI_USER_DAILY_INPUT_TOKENS=${OFFICIAL_AI_USER_DAILY_INPUT_TOKENS:-2000000}
       - ALLOW_PRIVATE_AI_ENDPOINTS=${ALLOW_PRIVATE_AI_ENDPOINTS:-false}
     volumes:
