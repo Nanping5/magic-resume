@@ -1236,12 +1236,21 @@
   },
   "previewDock": {
     "switchTemplate": "切换模板",
+    "aiAssistant": {
+      "tooltip": "AI 助手",
+      "analyzing": "AI 助手分析中..."
+    },
+    "sidebarGuide": {
+      "title": "在这里展开侧边栏",
+      "description": "点击右侧工具栏的「侧边栏」按钮，可调整模块顺序、显隐开关、主题配色与版面间距。",
+      "dismiss": "我知道了"
+    },
     "grammarCheck": {
-      "idle": "AI语法纠错",
-      "checking": "检查中...",
-      "configurePrompt": "请先配置 ApiKey 和 模型Id",
+      "idle": "AI 助手",
+      "checking": "分析中...",
+      "configurePrompt": "请先配置 AI 模型或启用官方免费 AI",
       "configureButton": "去配置",
-      "errorToast": "语法检查失败，请重试"
+      "errorToast": "AI 分析失败，请重试"
     },
     "sidePanel": {
       "expand": "展开侧边栏",
@@ -1392,10 +1401,118 @@
     "no_errors_title": "太棒了！",
     "no_errors_desc": "文档非常完美，没有发现任何错别字或标点错误。"
   },
+  "aiAssistant": {
+    "title": "AI 助手",
+    "subtitle": "基于 ResumeSkills 方法论，结合你的简历内容提供可执行的逐项修改建议。",
+    "close": "关闭 AI 助手",
+    "pendingBadge": "{count} 条 AI 建议待处理",
+    "modelOfficial": "官方免费 AI",
+    "configureModel": "切换模型",
+    "goConfigure": "前往配置",
+    "emptyResumeTitle": "当前简历暂无可分析内容",
+    "modeLabel": "选择优化方式",
+    "analyzableUnits": "已识别 {count} 处可编辑内容",
+    "activeSkillsLabel": "当前启用能力：",
+    "modes": {
+      "quick-optimize": {
+        "label": "快速优化",
+        "shortDesc": "按 X-Y-Z / STAR 法则强化成果表达与技术清晰度"
+      },
+      "jd-tailor": {
+        "label": "JD 岗位匹配",
+        "shortDesc": "结合目标职位描述突出匹配技能与核心经历"
+      },
+      "quantify": {
+        "label": "成果量化",
+        "shortDesc": "发掘可量化维度，补充指标占位符便于核实填写"
+      },
+      "ats-audit": {
+        "label": "ATS 诊断",
+        "shortDesc": "检查关键词覆盖、表述规范及错别字与语病"
+      },
+      "custom": {
+        "label": "自定义修改",
+        "shortDesc": "按你的定向要求调整指定模块或整体风格"
+      }
+    },
+    "jdLabel": "目标职位描述（JD）",
+    "jdPlaceholder": "请粘贴目标岗位的职位职责与任职要求（JD），AI 将据此分析关键词缺口并定向优化你的简历...",
+    "customLabel": "自定义修改要求",
+    "customPlaceholder": "例如：精简冗余描述方便压缩到一页；重点突出高并发架构与 RAG 实战经历；将技能模块按后端/AI/基础设施分类...",
+    "customPresets": {
+      "conciseOnePage": "精简冗余表述，保留核心成果，便于压缩为一页",
+      "highlightImpact": "突出核心技术难点、系统规模与业务结果",
+      "polishEnglish": "统一专业术语表达并修正语法与标点细节"
+    },
+    "startAnalysis": "生成修改建议",
+    "reanalyze": "重新分析",
+    "analyzing": "正在分析简历...",
+    "cancel": "取消",
+    "retry": "重试",
+    "summaryTitle": "诊断摘要",
+    "matchScore": "匹配度 {score} 分",
+    "missingKeywordsLabel": "建议结合真实经历补充的关键词：",
+    "suggestionsProgress": "共 {total} 条建议 · 待处理 {pending} · 已接受 {accepted}",
+    "batchPreviewButton": "批量预览与应用 ({count})",
+    "noSuggestionsTitle": "当前内容已很出色",
+    "noSuggestionsDesc": "在本模式下未发现必须修改的内容，可尝试切换“JD 岗位匹配”或输入自定义要求。",
+    "status": {
+      "accepted": "已接受",
+      "rejected": "已拒绝"
+    },
+    "diff": {
+      "original": "原内容",
+      "suggested": "建议修改"
+    },
+    "actions": {
+      "accept": "接受",
+      "reject": "拒绝",
+      "manualEdit": "手动修改",
+      "restore": "恢复待处理"
+    },
+    "manual": {
+      "title": "参考建议并手动编辑",
+      "hint": "你可以直接复制或定位到左侧编辑面板手动改写，也可以在下方微调后一键应用到对应模块。",
+      "copy": "复制建议",
+      "locateSection": "定位到对应模块",
+      "applyEdited": "应用我的修改"
+    },
+    "batchDialog": {
+      "title": "批量修改预览",
+      "description": "请逐项核对修改前后对比。点击“确认应用”前不会改动原简历；应用后仍支持 Ctrl+Z / Cmd+Z 一键撤销。",
+      "selectedCount": "已选择 {selected} / {total} 项待应用修改",
+      "selectAll": "全选",
+      "clearAll": "全不选",
+      "confirmApply": "确认应用选中修改 ({count})"
+    },
+    "toast": {
+      "appliedSingle": "已应用到简历并同步更新编辑器（支持撤销）",
+      "appliedBatch": "已批量应用 {count} 项修改到简历（支持一键撤销）",
+      "targetMissing": "对应简历模块已被删除或变更，请重新分析",
+      "copied": "建议内容已复制到剪贴板",
+      "copyFailed": "复制失败，请手动选中复制",
+      "locatedSection": "已定位到对应编辑模块"
+    },
+    "errors": {
+      "emptyResume": "请先在左侧填写基本信息、专业技能、工作或项目经历后，再使用 AI 助手分析。",
+      "jdRequired": "请先粘贴目标岗位的职位描述（JD），再开始 JD 岗位匹配。",
+      "instructionRequired": "请先填写你的具体修改要求，再开始定向优化。",
+      "configRequired": "尚未配置可用的 AI 服务，请前往 AI 服务商页面启用官方免费 AI 或配置自定义 API。",
+      "rateLimited": "请求过于频繁，已触发限流保护，请稍后再试。",
+      "timeout": "AI 响应超时，请稍后重试或适当精简输入内容。",
+      "invalidOutput": "AI 返回结果格式异常，请点击重试。",
+      "networkError": "网络连接异常，无法请求 AI 服务，请检查网络或配置后重试。",
+      "generic": "AI 分析请求失败，请检查模型配置后重试。"
+    }
+  },
   "faqDialog": {
     "title": "常见问题 (FAQ)",
     "description": "关于 Nam简历 工作台的一些常用技巧和解答。",
     "items": {
+      "ai-assistant": {
+        "question": "如何高效使用编辑器右侧的 AI 助手？",
+        "answer": "点击右侧工具栏的「AI」按钮即可打开独立的 AI 助手窗口（不会遮挡或覆盖你的编辑页面），推荐按以下顺序使用：\n\n1. 先「快速优化」：按 X-Y-Z / STAR 法则将流水账经历改写为高含金量的成果表述。\n2. 投递前用「JD 岗位匹配」：粘贴目标职位描述（JD），查看匹配度与缺失关键词，并针对性突出相关经历。\n3. 用「成果量化」与「ATS 诊断」打磨细节：对带有 [X%] 等占位符的量化建议，建议点击「手动修改」填写真实数据，切勿虚构经历。\n4. 逐项或批量确认：点击「接受」会直接同步到编辑器并支持 Ctrl+Z / Cmd+Z 撤销；批量应用前会展示完整修改前后对比，确认后才会写入原简历。"
+      },
       "browser-compatibility": {
         "question": "推荐使用什么浏览器？",
         "answer": "推荐使用最新版的 Chrome (谷歌浏览器) 或 Edge 浏览器以获得最佳排版和导出体验。部分不兼容的旧版浏览器可能会导致样式错乱。"

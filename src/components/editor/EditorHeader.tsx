@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useTranslations } from "@/i18n/compat/client";
 import {
-  AlertCircle,
   Cloud,
   CloudOff,
   Loader2,
   Edit2,
+  Sparkles,
   Undo2,
   Redo2,
 } from "lucide-react";
@@ -14,7 +14,7 @@ import { useRouter } from "@/lib/navigation";
 import { Input } from "@/components/ui/input";
 import PdfExport from "../shared/PdfExport";
 import { useResumeStore } from "@/store/useResumeStore";
-import { useGrammarStore } from "@/store/useGrammarStore";
+import { useAIAssistantStore } from "@/store/useAIAssistantStore";
 import {
   Tooltip,
   TooltipContent,
@@ -23,9 +23,9 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 
-const LazyGrammarCheckDrawer = React.lazy(() =>
-  import("./grammar/GrammarCheckDrawer").then((mod) => ({
-    default: mod.GrammarCheckDrawer,
+const LazyAIAssistantWindow = React.lazy(() =>
+  import("./assistant/AIAssistantWindow").then((mod) => ({
+    default: mod.AIAssistantWindow,
   }))
 );
 
@@ -51,26 +51,16 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
         (state.future[state.activeResumeId]?.length ?? 0) > 0
     )
   );
-  const errorCount = useGrammarStore((state) => state.errors.length);
-  const [grammarDrawerMounted, setGrammarDrawerMounted] = useState(false);
+  const isAssistantOpen = useAIAssistantStore((state) => state.isOpen);
+  const openAssistant = useAIAssistantStore((state) => state.openAssistant);
+  const pendingSuggestionsCount = useAIAssistantStore(
+    (state) =>
+      state.result?.suggestions.filter((s) => s.status === "pending").length ?? 0
+  );
   const router = useRouter();
   const t = useTranslations();
   const undoLabel = t("richEditor.undo");
   const redoLabel = t("richEditor.redo");
-
-  useEffect(() => {
-    if (errorCount > 0) {
-      setGrammarDrawerMounted(true);
-    }
-  }, [errorCount]);
-
-  useEffect(() => {
-    const handleOpenDrawer = () => setGrammarDrawerMounted(true);
-    document.addEventListener("open-grammar-drawer", handleOpenDrawer);
-    return () => {
-      document.removeEventListener("open-grammar-drawer", handleOpenDrawer);
-    };
-  }, []);
 
   const syncStatus = useResumeStore((state) => state.syncStatus);
   const retryCloudSync = useResumeStore((state) => state.retryCloudSync);
@@ -230,21 +220,22 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
               </Tooltip>
             </TooltipProvider>
           </div>
-          {grammarDrawerMounted && (
+          {(isAssistantOpen || pendingSuggestionsCount > 0) && (
             <React.Suspense fallback={null}>
-              <LazyGrammarCheckDrawer />
+              <LazyAIAssistantWindow />
             </React.Suspense>
           )}
-          {errorCount > 0 && (
-             <div 
-                className="flex items-center space-x-1 cursor-pointer animate-pulse"
-                onClick={() => document.dispatchEvent(new CustomEvent('open-grammar-drawer'))}
-             >
-                  <AlertCircle className="w-4 h-4 text-red-500" />
-                  <span className="text-sm text-red-500">
-                    {t("grammarCheck.found_issues", { count: errorCount })}
-                  </span>
-             </div>
+          {pendingSuggestionsCount > 0 && !isAssistantOpen && (
+            <button
+              type="button"
+              className="hidden md:flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15 transition-colors cursor-pointer"
+              onClick={() => openAssistant()}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                {t("aiAssistant.pendingBadge", { count: pendingSuggestionsCount })}
+              </span>
+            </button>
           )}
 
           <div className="md:flex items-center ">

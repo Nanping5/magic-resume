@@ -323,8 +323,16 @@ export default function Home() {
 
   useEffect(() => {
     document.body.classList.add("workbench-body-lock");
+    const handleEnsureEditPanelOpen = () => {
+      setEditPanelCollapsed(false);
+    };
+    document.addEventListener("ensure-edit-panel-open", handleEnsureEditPanelOpen);
     return () => {
       document.body.classList.remove("workbench-body-lock");
+      document.removeEventListener(
+        "ensure-edit-panel-open",
+        handleEnsureEditPanelOpen
+      );
     };
   }, []);
 

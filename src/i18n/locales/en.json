@@ -707,12 +707,21 @@
   },
   "previewDock": {
     "switchTemplate": "Switch Template",
+    "aiAssistant": {
+      "tooltip": "AI Assistant",
+      "analyzing": "AI Assistant analyzing..."
+    },
+    "sidebarGuide": {
+      "title": "Open Sidebar for Layout",
+      "description": "Click the Sidebar button on the right toolbar to reorder sections, toggle visibility, and customize colors or spacing.",
+      "dismiss": "Got it"
+    },
     "grammarCheck": {
-      "idle": "AI Grammar Check",
-      "checking": "Checking...",
-      "configurePrompt": "Please configure AI Model",
+      "idle": "AI Assistant",
+      "checking": "Analyzing...",
+      "configurePrompt": "Please configure an AI model or enable Official Free AI",
       "configureButton": "Configure",
-      "errorToast": "Grammar check failed, please try again"
+      "errorToast": "AI analysis failed, please try again"
     },
     "sidePanel": {
       "expand": "Expand Side Panel",
@@ -1390,10 +1399,118 @@
     "no_errors_title": "Perfect!",
     "no_errors_desc": "No grammar or punctuation errors found."
   },
+  "aiAssistant": {
+    "title": "AI Assistant",
+    "subtitle": "Powered by ResumeSkills methodologies to deliver actionable, field-level resume improvements.",
+    "close": "Close AI Assistant",
+    "pendingBadge": "{count} AI suggestions ready",
+    "modelOfficial": "Official Free AI",
+    "configureModel": "Switch Model",
+    "goConfigure": "Configure AI",
+    "emptyResumeTitle": "No analyzable resume content yet",
+    "modeLabel": "Choose Optimization Mode",
+    "analyzableUnits": "{count} editable fields detected",
+    "activeSkillsLabel": "Active Skills:",
+    "modes": {
+      "quick-optimize": {
+        "label": "Quick Optimize",
+        "shortDesc": "Rewrite bullets with X-Y-Z / STAR clarity and stronger action verbs"
+      },
+      "jd-tailor": {
+        "label": "JD Tailor",
+        "shortDesc": "Align skills and experience with a target Job Description"
+      },
+      "quantify": {
+        "label": "Quantify Impact",
+        "shortDesc": "Surface measurable metrics with editable placeholders where data is missing"
+      },
+      "ats-audit": {
+        "label": "ATS Audit",
+        "shortDesc": "Check ATS keywords, phrasing precision, and grammar/clarity"
+      },
+      "custom": {
+        "label": "Custom Edit",
+        "shortDesc": "Apply your own targeted instructions across the resume"
+      }
+    },
+    "jdLabel": "Target Job Description (JD)",
+    "jdPlaceholder": "Paste the target job description here. AI will identify keyword gaps and tailor your skills and bullets truthfully...",
+    "customLabel": "Custom Modification Request",
+    "customPlaceholder": "e.g., Tighten bullets to fit on one page; highlight distributed systems and LLM work; group technical skills by category...",
+    "customPresets": {
+      "conciseOnePage": "Tighten wording to keep top achievements concise for one page",
+      "highlightImpact": "Emphasize architecture scale, ownership, and measurable results",
+      "polishEnglish": "Standardize technical terminology and polish phrasing"
+    },
+    "startAnalysis": "Generate Suggestions",
+    "reanalyze": "Re-analyze",
+    "analyzing": "Analyzing resume...",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "summaryTitle": "Analysis Summary",
+    "matchScore": "Match Score {score}/100",
+    "missingKeywordsLabel": "Suggested keywords to address truthfully:",
+    "suggestionsProgress": "{total} suggestions · {pending} pending · {accepted} accepted",
+    "batchPreviewButton": "Preview & Batch Apply ({count})",
+    "noSuggestionsTitle": "Your resume looks strong",
+    "noSuggestionsDesc": "No mandatory edits were found in this mode. Try JD Tailor or Custom Edit for targeted adjustments.",
+    "status": {
+      "accepted": "Accepted",
+      "rejected": "Rejected"
+    },
+    "diff": {
+      "original": "Original",
+      "suggested": "Suggested"
+    },
+    "actions": {
+      "accept": "Accept",
+      "reject": "Reject",
+      "manualEdit": "Manual Edit",
+      "restore": "Restore"
+    },
+    "manual": {
+      "title": "Review & Edit Manually",
+      "hint": "Copy the suggestion or jump to the corresponding section in the editor, or tweak the text below and apply it directly.",
+      "copy": "Copy",
+      "locateSection": "Jump to Section",
+      "applyEdited": "Apply My Edit"
+    },
+    "batchDialog": {
+      "title": "Batch Modification Preview",
+      "description": "Review each before/after diff carefully. Your resume will not be changed until you confirm, and you can undo with Ctrl+Z / Cmd+Z.",
+      "selectedCount": "{selected} of {total} suggestions selected",
+      "selectAll": "Select All",
+      "clearAll": "Clear",
+      "confirmApply": "Confirm & Apply ({count})"
+    },
+    "toast": {
+      "appliedSingle": "Applied to your resume and synced with the editor (undo supported)",
+      "appliedBatch": "Applied {count} changes to your resume (single-step undo supported)",
+      "targetMissing": "Target resume section was changed or removed. Please re-analyze.",
+      "copied": "Suggestion copied to clipboard",
+      "copyFailed": "Copy failed, please copy manually",
+      "locatedSection": "Navigated to the target editor section"
+    },
+    "errors": {
+      "emptyResume": "Add some content (skills, experience, or projects) before running the AI Assistant.",
+      "jdRequired": "Please paste a target Job Description (JD) before running JD Tailor.",
+      "instructionRequired": "Please enter your custom modification instruction first.",
+      "configRequired": "No AI model is configured yet. Enable Official Free AI or add your API key in AI Settings.",
+      "rateLimited": "Too many requests right now. Please wait a moment and try again.",
+      "timeout": "The AI request timed out. Please retry or shorten the input.",
+      "invalidOutput": "The AI returned an unexpected format. Please retry.",
+      "networkError": "Network error while contacting the AI service. Please retry.",
+      "generic": "AI analysis failed. Please verify your model settings and retry."
+    }
+  },
   "faqDialog": {
     "title": "Frequently Asked Questions (FAQ)",
     "description": "Common tips and solutions for the Nam简历 workbench.",
     "items": {
+      "ai-assistant": {
+        "question": "How do I get the most out of the AI Assistant?",
+        "answer": "Click the 'AI' button on the right toolbar to open the side-by-side AI Assistant window without blocking your resume editor:\n\n1. Start with 'Quick Optimize': converts duty-based bullets into X-Y-Z / STAR achievement statements.\n2. Use 'JD Tailor' before applying: paste the target Job Description to see your match score, missing keywords, and tailored edits.\n3. Refine with 'Quantify Impact' & 'ATS Audit': whenever a suggestion includes a placeholder like [X%], use 'Manual Edit' to fill in your verified real numbers.\n4. Review safely: 'Accept' syncs immediately to the editor (with Ctrl+Z / Cmd+Z undo), 'Reject' leaves your resume untouched, and batch edits always show a full before/after preview before applying."
+      },
       "browser-compatibility": {
         "question": "Which browser is recommended?",
         "answer": "We recommend using the latest version of Chrome or Edge for the best layout and export experience. Some outdated browsers may cause styling issues."

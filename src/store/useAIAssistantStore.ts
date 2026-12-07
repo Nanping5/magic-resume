@@ -1,0 +1,260 @@
+import { create } from "zustand";
+import { getTaskModel, toAIConnection } from "@/config/ai-models";
+import { fetchAIClient } from "@/lib/ai-client";
+import {
+  extractEditableResumeUnits,
+  type AssistantAnalysisResult,
+  type AssistantMode,
+  type SuggestionStatus,
+} from "@/lib/ai-assistant";
+import { useAIConfigStore } from "@/store/useAIConfigStore";
+import type { ResumeData } from "@/types/resume";
+
+export interface AssistantErrorState {
+  code: string;
+  message?: string;
+}
+
+interface AIAssistantStore {
+  isOpen: boolean;
+  resumeId: string | null;
+  mode: AssistantMode;
+  jobDescription: string;
+  customInstruction: string;
+  isAnalyzing: boolean;
+  error: AssistantErrorState | null;
+  result: AssistantAnalysisResult | null;
+
+  openAssistant: (mode?: AssistantMode) => void;
+  closeAssistant: () => void;
+  toggleAssistant: () => void;
+  setMode: (mode: AssistantMode) => void;
+  setJobDescription: (jd: string) => void;
+  setCustomInstruction: (instruction: string) => void;
+  syncResumeContext: (resumeId: string | null) => void;
+  clearError: () => void;
+  clearResult: () => void;
+  cancelAnalysis: () => void;
+  runAnalysis: (resume: ResumeData | null, locale: string) => Promise<boolean>;
+  setSuggestionStatus: (suggestionId: string, status: SuggestionStatus) => void;
+  markSuggestionsStatus: (suggestionIds: string[], status: SuggestionStatus) => void;
+}
+
+let activeController: AbortController | null = null;
+
+export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
+  isOpen: false,
+  resumeId: null,
+  mode: "quick-optimize",
+  jobDescription: "",
+  customInstruction: "",
+  isAnalyzing: false,
+  error: null,
+  result: null,
+
+  openAssistant: (mode) =>
+    set((state) => ({
+      isOpen: true,
+      mode: mode ?? state.mode,
+    })),
+
+  closeAssistant: () => set({ isOpen: false }),
+
+  toggleAssistant: () => set((state) => ({ isOpen: !state.isOpen })),
+
+  setMode: (mode) => set({ mode, error: null }),
+
+  setJobDescription: (jobDescription) =>
+    set((state) => ({
+      jobDescription,
+      error: state.error?.code === "jdRequired" ? null : state.error,
+    })),
+
+  setCustomInstruction: (customInstruction) =>
+    set((state) => ({
+      customInstruction,
+      error: state.error?.code === "instructionRequired" ? null : state.error,
+    })),
+
+  syncResumeContext: (resumeId) => {
+    const prev = get().resumeId;
+    if (prev === resumeId) return;
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    set({
+      resumeId,
+      isAnalyzing: false,
+      error: null,
+      result: null,
+    });
+  },
+
+  clearError: () => set({ error: null }),
+
+  clearResult: () => set({ result: null, error: null }),
+
+  cancelAnalysis: () => {
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    set({ isAnalyzing: false });
+  },
+
+  runAnalysis: async (resume, locale) => {
+    const state = get();
+    const { mode, jobDescription, customInstruction } = state;
+
+    if (!resume) {
+      set({ error: { code: "emptyResume" } });
+      return false;
+    }
+
+    const units = extractEditableResumeUnits(resume);
+    if (units.length === 0) {
+      set({ error: { code: "emptyResume" } });
+      return false;
+    }
+
+    if (mode === "jd-tailor" && !jobDescription.trim()) {
+      set({ error: { code: "jdRequired" } });
+      return false;
+    }
+
+    if (mode === "custom" && !customInstruction.trim()) {
+      set({ error: { code: "instructionRequired" } });
+      return false;
+    }
+
+    const aiConfig = useAIConfigStore.getState();
+    if (!aiConfig.officialAILoaded) {
+      await aiConfig.loadOfficialAI();
+    }
+    const freshConfig = useAIConfigStore.getState();
+    const profile = getTaskModel(freshConfig, "text");
+    if (!profile) {
+      set({ error: { code: "configRequired" } });
+      return false;
+    }
+
+    if (activeController) {
+      activeController.abort();
+    }
+    const controller = new AbortController();
+    activeController = controller;
+
+    set({
+      resumeId: resume.id,
+      isAnalyzing: true,
+      error: null,
+    });
+
+    try {
+      const connection = toAIConnection(profile);
+      const response = await fetchAIClient(connection, "/api/ai-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          connection,
+          mode,
+          locale,
+          units: units.map((unit) => ({
+            targetId: unit.targetId,
+            sectionId: unit.sectionId,
+            sectionLabel: unit.sectionLabel,
+            itemLabel: unit.itemLabel,
+            fieldType: unit.fieldType,
+            plainText: unit.plainText,
+          })),
+          jobDescription: mode === "jd-tailor" ? jobDescription.trim() : undefined,
+          customInstruction:
+            mode === "custom" ? customInstruction.trim() : undefined,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        if (controller.signal.aborted) return false;
+        const code =
+          response.status === 429
+            ? "rateLimited"
+            : typeof payload?.code === "string"
+              ? payload.code
+              : typeof payload?.error?.code === "string"
+                ? payload.error.code
+                : "requestFailed";
+        const message =
+          typeof payload?.error?.message === "string"
+            ? payload.error.message
+            : typeof payload?.message === "string"
+              ? payload.message
+              : undefined;
+        set({
+          isAnalyzing: false,
+          error: { code, message },
+        });
+        return false;
+      }
+
+      if (controller.signal.aborted) return false;
+
+      set({
+        isAnalyzing: false,
+        error: null,
+        result: payload as AssistantAnalysisResult,
+      });
+      return true;
+    } catch (error) {
+      if (controller.signal.aborted) {
+        set({ isAnalyzing: false });
+        return false;
+      }
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || error.name === "TimeoutError");
+      set({
+        isAnalyzing: false,
+        error: {
+          code: isAbort ? "timeout" : "networkError",
+          message: error instanceof Error ? error.message : undefined,
+        },
+      });
+      return false;
+    } finally {
+      if (activeController === controller) {
+        activeController = null;
+      }
+    }
+  },
+
+  setSuggestionStatus: (suggestionId, status) =>
+    set((state) => {
+      if (!state.result) return state;
+      return {
+        result: {
+          ...state.result,
+          suggestions: state.result.suggestions.map((item) =>
+            item.id === suggestionId ? { ...item, status } : item
+          ),
+        },
+      };
+    }),
+
+  markSuggestionsStatus: (suggestionIds, status) =>
+    set((state) => {
+      if (!state.result || suggestionIds.length === 0) return state;
+      const idSet = new Set(suggestionIds);
+      return {
+        result: {
+          ...state.result,
+          suggestions: state.result.suggestions.map((item) =>
+            idSet.has(item.id) ? { ...item, status } : item
+          ),
+        },
+      };
+    }),
+}));

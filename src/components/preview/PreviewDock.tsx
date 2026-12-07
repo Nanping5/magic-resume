@@ -1,21 +1,17 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Edit2,
   PanelRightClose,
   PanelRightOpen,
-  SpellCheck2,
   Home,
   Copy,
   Download,
-  Printer,
-  FileJson,
-  Loader2,
   Eye,
-  FileText
+  FileText,
+  LayoutPanelLeft,
 } from "lucide-react";
-import { RiMarkdownLine } from "@remixicon/react";
 import { toast } from "sonner";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useTranslations } from "@/i18n/compat/client";
 import { useRouter } from "@/lib/navigation";
 import { Dock, DockIcon } from "@/components/magicui/dock";
@@ -28,9 +24,12 @@ import {
 } from "@/components/ui/tooltip";
 import TemplateSheet from "@/components/shared/TemplateSheet";
 import { cn } from "@/lib/utils";
-import { useGrammarCheck } from "@/hooks/useGrammarCheck";
 import { useResumeStore } from "@/store/useResumeStore";
-import { useAIConfiguration } from "@/hooks/useAIConfiguration";
+import { useAIAssistantStore } from "@/store/useAIAssistantStore";
+import {
+  dismissSidebarGuide,
+  shouldShowSidebarGuide,
+} from "@/lib/sidebar-guide";
 import { FAQDialog } from "./FAQDialog";
 import PdfExport from "@/components/shared/PdfExport";
 
@@ -77,7 +76,6 @@ const PreviewDock = ({
 }: PreviewDockProps) => {
   const router = useRouter();
   const t = useTranslations("previewDock");
-  const { checkGrammar, isChecking } = useGrammarCheck();
 
   const duplicateResume = useResumeStore((state) => state.duplicateResume);
   const setActiveResume = useResumeStore((state) => state.setActiveResume);
@@ -89,34 +87,28 @@ const PreviewDock = ({
     (state) => state.updateGlobalSettings
   );
 
-  const { checkConfiguration } = useAIConfiguration();
+  const isAssistantOpen = useAIAssistantStore((state) => state.isOpen);
+  const isAnalyzing = useAIAssistantStore((state) => state.isAnalyzing);
+  const pendingSuggestionsCount = useAIAssistantStore(
+    (state) =>
+      state.result?.suggestions.filter((s) => s.status === "pending").length ?? 0
+  );
+  const toggleAssistant = useAIAssistantStore((state) => state.toggleAssistant);
 
-  // ... (keep other hooks)
+  const [showSidebarGuide, setShowSidebarGuide] = useState(false);
 
-  const handleGrammarCheck = useCallback(async () => {
-    if (!checkConfiguration()) {
-      return;
-    }
+  useEffect(() => {
+    setShowSidebarGuide(shouldShowSidebarGuide(activeResumeId));
+  }, [activeResumeId]);
 
-    try {
-      const previewContent =
-        resumeContentRef.current || document.getElementById("resume-preview");
-      if (!previewContent) {
-        toast.error(t("grammarCheck.errorToast"));
-        return;
-      }
+  const handleDismissSidebarGuide = useCallback(() => {
+    dismissSidebarGuide(activeResumeId);
+    setShowSidebarGuide(false);
+  }, [activeResumeId]);
 
-      const text = previewContent.innerText?.trim();
-      if (!text) {
-        toast.error(t("grammarCheck.errorToast"));
-        return;
-      }
-
-      await checkGrammar(text);
-    } catch (error) {
-      toast.error(t("grammarCheck.errorToast"));
-    }
-  }, [resumeContentRef, checkConfiguration, checkGrammar, t]);
+  const handleToggleAssistant = useCallback(() => {
+    toggleAssistant();
+  }, [toggleAssistant]);
 
   const handleCopyResume = useCallback(() => {
     if (!activeResumeId) return;
@@ -163,25 +155,43 @@ const PreviewDock = ({
               <DockIcon>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <div
+                    <button
+                      type="button"
+                      aria-label={t("aiAssistant.tooltip")}
                       className={cn(
-                        "flex cursor-pointer h-7 w-7 items-center justify-center rounded-lg",
+                        "relative flex cursor-pointer h-[30px] w-[30px] items-center justify-center rounded-sm",
                         "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
                         "transition-all duration-200",
-                        isChecking && "animate-pulse"
+                        isAssistantOpen && [
+                          "bg-primary text-primary-foreground",
+                          "hover:bg-primary/90 dark:hover:bg-primary/90",
+                          "shadow-sm",
+                        ],
+                        isAnalyzing && "animate-pulse"
                       )}
-                      onClick={handleGrammarCheck}
+                      onClick={handleToggleAssistant}
                     >
-                      <SpellCheck2
-                        className={cn("h-4 w-4", isChecking && "animate-spin")}
-                      />
-                    </div>
+                      <span
+                        className={cn(
+                          "text-[11px] font-extrabold tracking-tight leading-none select-none",
+                          !isAssistantOpen && "text-foreground"
+                        )}
+                      >
+                        AI
+                      </span>
+                      {pendingSuggestionsCount > 0 && !isAssistantOpen && (
+                        <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 ring-1 ring-background" />
+                        </span>
+                      )}
+                    </button>
                   </TooltipTrigger>
                   <TooltipContent side="left" sideOffset={10}>
                     <p>
-                      {isChecking
-                        ? t("grammarCheck.checking")
-                        : t("grammarCheck.idle")}
+                      {isAnalyzing
+                        ? t("aiAssistant.analyzing")
+                        : t("aiAssistant.tooltip")}
                     </p>
                   </TooltipContent>
                 </Tooltip>
@@ -256,35 +266,78 @@ const PreviewDock = ({
                 </Tooltip>
               </DockIcon>
               <div className="w-full h-[1px] bg-border" />
-              <DockIcon>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={toggleSidePanel}
-                       className={cn(
-                        "flex h-[30px] w-[30px] items-center justify-center rounded-sm transition-all",
-                        "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
-                        "active:scale-95",
-                        !sidePanelCollapsed && [
-                          "bg-primary text-primary-foreground",
-                          "hover:bg-primary/90 dark:hover:bg-primary/90",
-                          "shadow-sm"
-                        ]
-                      )}
+              <div className="relative flex items-center justify-center">
+                <AnimatePresence>
+                  {showSidebarGuide && (
+                    <motion.div
+                      role="dialog"
+                      aria-label={t("sidebarGuide.title")}
+                      initial={{ opacity: 0, x: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: 6, scale: 0.96 }}
+                      transition={{ duration: 0.2 }}
+                      className="absolute right-[calc(100%+16px)] top-1/2 -translate-y-1/2 z-[55] w-64 rounded-xl border border-primary/25 bg-popover/98 text-popover-foreground p-3.5 shadow-xl backdrop-blur-md"
                     >
-                      {sidePanelCollapsed && <PanelRightClose size={20} />}
-                      {!sidePanelCollapsed && <PanelRightOpen size={20} />}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="left" sideOffset={10}>
-                    <p>
-                      {sidePanelCollapsed
-                        ? t("sidePanel.expand")
-                        : t("sidePanel.collapse")}
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </DockIcon>
+                      {/* Pointer arrow directed right toward the Sidebar toggle button */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rotate-45 border-r border-t border-primary/25 bg-popover"
+                      />
+                      <div className="relative space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                          <LayoutPanelLeft className="h-3.5 w-3.5 text-primary shrink-0" />
+                          <span>{t("sidebarGuide.title")}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {t("sidebarGuide.description")}
+                        </p>
+                        <div className="flex items-center justify-end pt-0.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 px-3 text-xs font-medium"
+                            onClick={handleDismissSidebarGuide}
+                          >
+                            {t("sidebarGuide.dismiss")}
+                          </Button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <DockIcon>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={toggleSidePanel}
+                        className={cn(
+                          "flex h-[30px] w-[30px] items-center justify-center rounded-sm transition-all",
+                          "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
+                          "active:scale-95",
+                          !sidePanelCollapsed && [
+                            "bg-primary text-primary-foreground",
+                            "hover:bg-primary/90 dark:hover:bg-primary/90",
+                            "shadow-sm"
+                          ],
+                          showSidebarGuide &&
+                            "ring-2 ring-primary/70 ring-offset-2 ring-offset-background"
+                        )}
+                      >
+                        {sidePanelCollapsed && <PanelRightClose size={20} />}
+                        {!sidePanelCollapsed && <PanelRightOpen size={20} />}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left" sideOffset={10}>
+                      <p>
+                        {sidePanelCollapsed
+                          ? t("sidePanel.expand")
+                          : t("sidePanel.collapse")}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </DockIcon>
+              </div>
               <DockIcon>
                 <Tooltip>
                   <TooltipTrigger asChild>
