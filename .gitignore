@@ -28,7 +28,9 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
 
 # vercel
 .vercel
@@ -56,5 +58,6 @@ src/routeTree.gen.ts
 *.db-shm
 *.db-wal
 
-# Local official AI secret config override
+# Local official AI secret config overrides (keep config/official-ai.example.json tracked)
 config/official-ai.local.json
+config/official-ai.json

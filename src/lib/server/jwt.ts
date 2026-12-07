@@ -7,9 +7,20 @@ export const AUTH_COOKIE_NAME = "nam_resume_token";
 const JWT_ISSUER = "nam-resume";
 const DEFAULT_EXPIRES_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
+const WEAK_PLACEHOLDER_PATTERNS = [
+  /^change[-_ ]?this/i,
+  /^replace[-_ ]?me/i,
+  /^your[-_ ]?jwt[-_ ]?secret/i,
+  /^default[-_ ]?secret/i,
+  /^secret$/i,
+  /^test[-_ ]?secret/i,
+  /at-least-32-chars/i,
+];
+
 export interface JwtPayload {
   sub: string;
   username: string;
+  ver: number;
   iat: number;
   exp: number;
   iss: string;
@@ -29,10 +40,41 @@ function base64UrlDecode(input: string): Buffer {
   return Buffer.from(normalized + "=".repeat(padLength), "base64");
 }
 
+export function isWeakJwtSecret(secret: string): boolean {
+  const trimmed = secret.trim();
+  if (trimmed.length < 32) return true;
+  if (WEAK_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    return true;
+  }
+  // Reject trivial single-character or ultra-low-entropy strings
+  if (new Set(trimmed).size < 8) return true;
+  return false;
+}
+
 export function getJwtSecret(): string {
   const envSecret = process.env.JWT_SECRET?.trim();
-  if (envSecret && envSecret.length >= 16) {
-    return envSecret;
+  const isProd = process.env.NODE_ENV === "production";
+
+  if (envSecret) {
+    if (isProd && isWeakJwtSecret(envSecret)) {
+      throw new Error(
+        "[nam-resume/auth] Refusing to start in production with a weak or placeholder JWT_SECRET. Provide a high-entropy secret of at least 32 characters."
+      );
+    }
+    if (envSecret.length >= 16) {
+      return envSecret;
+    }
+    if (isProd) {
+      throw new Error(
+        "[nam-resume/auth] JWT_SECRET is too short for production (minimum 32 characters)."
+      );
+    }
+  }
+
+  if (isProd) {
+    throw new Error(
+      "[nam-resume/auth] JWT_SECRET environment variable must be set in production."
+    );
   }
 
   if (cachedFallbackSecret) {
@@ -65,7 +107,7 @@ export function getJwtSecret(): string {
   if (!warnedMissingSecret) {
     warnedMissingSecret = true;
     console.warn(
-      "[nam-resume/auth] JWT_SECRET is not set. Using a locally persisted random secret. Set a strong JWT_SECRET environment variable in production."
+      "[nam-resume/auth] JWT_SECRET is not set. Using a locally persisted random secret for development."
     );
   }
 
@@ -97,7 +139,7 @@ export function parseExpiresInSeconds(raw?: string): number {
 }
 
 export function signJwt(
-  claims: { sub: string; username: string },
+  claims: { sub: string; username: string; ver?: number },
   options?: { expiresInSeconds?: number; nowSeconds?: number }
 ): { token: string; expiresAt: number; maxAgeSeconds: number } {
   const nowSeconds = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
@@ -108,6 +150,7 @@ export function signJwt(
   const payload: JwtPayload = {
     sub: claims.sub,
     username: claims.username,
+    ver: typeof claims.ver === "number" && claims.ver >= 1 ? claims.ver : 1,
     iat: nowSeconds,
     exp,
     iss: JWT_ISSUER,
@@ -183,7 +226,14 @@ export function verifyJwt(
       return null;
     }
 
-    return payload as JwtPayload;
+    return {
+      sub: payload.sub,
+      username: payload.username,
+      ver: typeof payload.ver === "number" ? payload.ver : 1,
+      iat: payload.iat,
+      exp: payload.exp,
+      iss: payload.iss,
+    };
   } catch {
     return null;
   }
@@ -222,8 +272,9 @@ export function extractTokenFromRequest(request: Request): string | null {
 }
 
 function shouldUseSecureCookie(request?: Request): boolean {
-  if (process.env.COOKIE_SECURE === "true") return true;
-  if (process.env.COOKIE_SECURE === "false") return false;
+  const configured = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (configured === "true") return true;
+  if (configured === "false") return false;
   if (!request) return false;
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
   if (forwardedProto) return forwardedProto === "https";

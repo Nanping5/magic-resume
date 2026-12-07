@@ -9,7 +9,7 @@ import {
   type PdfSupportMode,
 } from "../../config/ai-models";
 import { readLimitedJson } from "./ai-request";
-import { asRecord } from "./ai-provider";
+import { asRecord, fetchAIProvider } from "./ai-provider";
 import { ResumeImportError } from "../resume-import-schema";
 
 export interface ModelCapabilityResult {
@@ -35,7 +35,9 @@ interface CatalogCapabilityEntry {
 
 const DEFAULT_PUBLIC_CATALOG_URL = "https://openrouter.ai/api/v1/models";
 const CATALOG_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const CATALOG_FAILURE_BACKOFF_MS = 60 * 1000; // 60 seconds backoff on failure
 const CATALOG_FETCH_TIMEOUT_MS = 5_000;
+const MAX_CATALOG_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
 /**
  * Curated offline capability index of well-known public models (including explicit
@@ -162,6 +164,7 @@ interface PublicCatalogCache {
 
 let publicCatalogCache: PublicCatalogCache | null = null;
 let inFlightCatalogLoad: Promise<PublicCatalogCache | null> | null = null;
+let catalogFailureUntil = 0;
 
 /** Normalizes vendor prefixes, gateway tiers, tags, and date suffixes for reliable catalog lookup. */
 export function normalizeModelIdentifier(raw: string): {
@@ -199,15 +202,45 @@ function buildCatalogIndexes(entries: CatalogCapabilityEntry[]) {
   return { byExactId, byBareId };
 }
 
+async function readBoundedJson(response: Response): Promise<unknown> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let body = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_CATALOG_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+    return JSON.parse(body);
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function loadPublicCatalog(
   fetcher: typeof fetch = fetch,
+  allowLiveCatalog = true,
 ): Promise<PublicCatalogCache | null> {
-  if (process.env.MODEL_CAPABILITY_CATALOG_DISABLED === "true") {
+  if (!allowLiveCatalog || process.env.MODEL_CAPABILITY_CATALOG_DISABLED === "true") {
     return null;
   }
   const now = Date.now();
   if (publicCatalogCache && publicCatalogCache.expiresAt > now) {
     return publicCatalogCache;
+  }
+  if (now < catalogFailureUntil) {
+    return null;
   }
   if (inFlightCatalogLoad) {
     return inFlightCatalogLoad;
@@ -219,15 +252,26 @@ async function loadPublicCatalog(
   let task: Promise<PublicCatalogCache | null> | null = null;
   task = (async () => {
     try {
-      const response = await fetcher(catalogUrl, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
-      });
-      if (!response.ok) return null;
+      const response = await fetchAIProvider(
+        "openai",
+        catalogUrl,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
+        },
+        fetcher,
+      );
+      if (!response.ok) {
+        catalogFailureUntil = Date.now() + CATALOG_FAILURE_BACKOFF_MS;
+        return null;
+      }
 
-      const payload = asRecord(await response.json());
-      if (!Array.isArray(payload.data)) return null;
+      const payload = asRecord(await readBoundedJson(response));
+      if (!Array.isArray(payload.data)) {
+        catalogFailureUntil = Date.now() + CATALOG_FAILURE_BACKOFF_MS;
+        return null;
+      }
 
       const entries: CatalogCapabilityEntry[] = [];
       for (const raw of payload.data) {
@@ -253,14 +297,19 @@ async function loadPublicCatalog(
         });
       }
 
-      if (entries.length === 0) return null;
+      if (entries.length === 0) {
+        catalogFailureUntil = Date.now() + CATALOG_FAILURE_BACKOFF_MS;
+        return null;
+      }
       const indexes = buildCatalogIndexes(entries);
+      catalogFailureUntil = 0;
       publicCatalogCache = {
         expiresAt: Date.now() + CATALOG_CACHE_TTL_MS,
         ...indexes,
       };
       return publicCatalogCache;
     } catch {
+      catalogFailureUntil = Date.now() + CATALOG_FAILURE_BACKOFF_MS;
       return null;
     } finally {
       if (inFlightCatalogLoad === task) {
@@ -287,15 +336,24 @@ function toEffectivePdfMode(
   return "none";
 }
 
+function lookupCuratedModel(key: string): {
+  supportsImages: boolean;
+  supportsNativePdf: boolean;
+} | undefined {
+  return key && Object.hasOwn(CURATED_PUBLIC_MODELS, key)
+    ? CURATED_PUBLIC_MODELS[key]
+    : undefined;
+}
+
 function matchCuratedCatalog(model: string): {
   supportsImages: boolean;
   supportsNativePdf: boolean;
 } | null {
   const { exact, bare, strippedDate } = normalizeModelIdentifier(model);
   return (
-    CURATED_PUBLIC_MODELS[exact] ??
-    CURATED_PUBLIC_MODELS[bare] ??
-    CURATED_PUBLIC_MODELS[strippedDate] ??
+    lookupCuratedModel(exact) ??
+    lookupCuratedModel(bare) ??
+    lookupCuratedModel(strippedDate) ??
     null
   );
 }
@@ -311,9 +369,9 @@ function matchConservativeHeuristic(
   const { bare } = normalizeModelIdentifier(model);
   if (!bare) return null;
 
-  // Explicit negative patterns: text-only, reasoning-only, embedding, audio, image-gen
+  // Explicit negative patterns: text-only, reasoning-only, embedding, audio, image/video-gen
   if (
-    /(?:embedding|embed|rerank|whisper|tts|speech|audio|moderation|dall-e|imagen|bge-|e5-|deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3|gpt-3\.5|o1-mini|o1-preview|o3-mini|qwen-turbo|qwen-plus|qwen-max|qwq|coder|math)/i.test(
+    /(?:embedding|embed|rerank|whisper|tts|speech|audio|realtime|moderation|dall-e|imagen|veo-|bge-|e5-|deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3|gpt-3\.5|o1-mini|o1-preview|o3-mini|qwen-turbo|qwen-plus|qwen-max|qwq|coder|math)/i.test(
       bare,
     )
   ) {
@@ -352,6 +410,7 @@ export async function resolveModelCapability(input: {
   model: string;
   providerHint?: ProviderCapabilityHint;
   fetcher?: typeof fetch;
+  allowLiveCatalog?: boolean;
 }): Promise<ModelCapabilityResult> {
   const model = input.model.trim();
   const preset = AI_PROVIDER_DEFINITIONS[input.provider];
@@ -418,7 +477,10 @@ export async function resolveModelCapability(input: {
   }
 
   // 3. Live public catalog lookup (OpenRouter public /v1/models)
-  const catalog = await loadPublicCatalog(input.fetcher);
+  const catalog = await loadPublicCatalog(
+    input.fetcher,
+    input.allowLiveCatalog ?? true,
+  );
   if (catalog) {
     const { exact, bare, strippedDate } = normalizeModelIdentifier(model);
     const match =
@@ -492,6 +554,7 @@ export async function resolveModelCapability(input: {
 export function resetPublicCatalogCacheForTesting(): void {
   publicCatalogCache = null;
   inFlightCatalogLoad = null;
+  catalogFailureUntil = 0;
 }
 
 export async function handleModelCapabilitiesRequest(

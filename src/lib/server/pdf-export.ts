@@ -101,6 +101,12 @@ async function getBrowser(): Promise<Browser> {
       sharedBrowserPromise = null;
     });
 
+    const g = globalThis as typeof globalThis & {
+      __namShutdownHooks?: Array<() => Promise<void> | void>;
+    };
+    g.__namShutdownHooks ??= [];
+    g.__namShutdownHooks.push(() => closeExportBrowser());
+
     return browser;
   })();
 

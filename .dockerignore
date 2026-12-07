@@ -1,14 +1,24 @@
 Dockerfile
+docker-compose.yml
 .dockerignore
 node_modules
-npm-debug.log
+npm-debug.log*
 README.md
 .next
+dist
 .git
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.gitignore
+.env
+.env.*
+!.env.example
+data
+*.db
+*.db-wal
+*.db-shm
+config/official-ai.local.json
+config/official-ai.json
+tests
+.playwright-mcp
 
 # standalone promotional video projects
 videos/

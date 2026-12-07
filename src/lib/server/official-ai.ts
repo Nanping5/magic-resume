@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   AI_PROVIDERS,
@@ -12,6 +12,7 @@ import {
   type UserAIProvider,
 } from "../../config/ai-models";
 import { ResumeImportError } from "../resume-import-schema";
+import { getOfficialAIQuotaStatus } from "./ai-quota";
 
 export const OFFICIAL_DEFAULT_MODEL_SLOT = "official:default";
 export const OFFICIAL_TEXT_MODEL_SLOT = "official:text";
@@ -64,11 +65,31 @@ export interface OfficialAIPublicStatus {
   models: OfficialAIPublicModel[];
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
+  quota?: {
+    userUsed: number;
+    userLimit: number;
+    userRemaining: number;
+    dateUtc: string;
+  };
+}
+
+let cachedConfigFile: {
+  path: string;
+  mtimeMs: number;
+  data: OfficialAIRawConfig;
+} | null = null;
+
+function readNonEmptyEnv(name: string): string | undefined {
+  const raw = process.env[name];
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function parseBoolEnv(raw?: string): boolean | undefined {
   if (raw === undefined) return undefined;
   const normalized = raw.trim().toLowerCase();
+  if (!normalized) return undefined;
   if (["true", "1", "yes", "on"].includes(normalized)) return true;
   if (["false", "0", "no", "off"].includes(normalized)) return false;
   return undefined;
@@ -76,7 +97,7 @@ function parseBoolEnv(raw?: string): boolean | undefined {
 
 function readConfigFile(): OfficialAIRawConfig {
   const candidates: string[] = [];
-  const configuredPath = process.env.OFFICIAL_AI_CONFIG_PATH?.trim();
+  const configuredPath = readNonEmptyEnv("OFFICIAL_AI_CONFIG_PATH");
   if (configuredPath) {
     candidates.push(resolve(configuredPath));
   } else {
@@ -87,23 +108,34 @@ function readConfigFile(): OfficialAIRawConfig {
   for (const filePath of candidates) {
     if (!existsSync(filePath)) continue;
     try {
+      const stat = statSync(filePath);
+      if (
+        cachedConfigFile &&
+        cachedConfigFile.path === filePath &&
+        cachedConfigFile.mtimeMs === stat.mtimeMs
+      ) {
+        return cachedConfigFile.data;
+      }
       const content = readFileSync(filePath, "utf8");
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as OfficialAIRawConfig;
+        const data = parsed as OfficialAIRawConfig;
+        cachedConfigFile = { path: filePath, mtimeMs: stat.mtimeMs, data };
+        return data;
       }
     } catch (error) {
       console.error(`[official-ai] Failed to read config file ${filePath}:`, error);
       return {};
     }
   }
+  cachedConfigFile = null;
   return {};
 }
 
 function normalizePdfMode(
   raw: unknown,
   protocol: AIProtocol,
-  hasPdfModel: boolean,
+  hasPdfModel: boolean
 ): PdfSupportMode {
   if (!hasPdfModel) return "none";
   if (raw === "none") return "none";
@@ -117,23 +149,24 @@ function normalizePdfMode(
 export function loadOfficialAIConfig(): OfficialAIConfig {
   const fileConfig = readConfigFile();
 
+  // Treat empty/whitespace env vars as unset so mounted config files work cleanly.
   const enabledEnv = parseBoolEnv(process.env.OFFICIAL_AI_ENABLED);
   const rawEnabled = enabledEnv ?? fileConfig.enabled === true;
 
   const rawProvider = (
-    process.env.OFFICIAL_AI_UPSTREAM_PROVIDER ??
+    readNonEmptyEnv("OFFICIAL_AI_UPSTREAM_PROVIDER") ??
     fileConfig.upstreamProvider ??
     "openai"
   ).trim();
   const upstreamProvider: UserAIProvider = AI_PROVIDERS.includes(
-    rawProvider as UserAIProvider,
+    rawProvider as UserAIProvider
   )
     ? (rawProvider as UserAIProvider)
     : "openai";
 
   const preset = AI_PROVIDER_DEFINITIONS[upstreamProvider];
   const rawProtocol = (
-    process.env.OFFICIAL_AI_PROTOCOL ??
+    readNonEmptyEnv("OFFICIAL_AI_PROTOCOL") ??
     fileConfig.protocol ??
     preset.protocol
   ).trim();
@@ -142,7 +175,7 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
     : preset.protocol;
 
   const baseUrl = (
-    process.env.OFFICIAL_AI_BASE_URL ??
+    readNonEmptyEnv("OFFICIAL_AI_BASE_URL") ??
     fileConfig.baseUrl ??
     preset.baseUrl
   )
@@ -150,49 +183,49 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
     .replace(/\/+$/, "");
 
   const apiKey = (
-    process.env.OFFICIAL_AI_API_KEY ??
+    readNonEmptyEnv("OFFICIAL_AI_API_KEY") ??
     fileConfig.apiKey ??
     ""
   ).trim();
 
   const textModel = (
-    process.env.OFFICIAL_AI_TEXT_MODEL ??
+    readNonEmptyEnv("OFFICIAL_AI_TEXT_MODEL") ??
     fileConfig.textModel ??
     ""
   ).trim();
 
   const pdfModel = (
-    process.env.OFFICIAL_AI_PDF_MODEL ??
+    readNonEmptyEnv("OFFICIAL_AI_PDF_MODEL") ??
     fileConfig.pdfModel ??
     ""
   ).trim();
 
   const displayName = (
-    process.env.OFFICIAL_AI_DISPLAY_NAME ??
+    readNonEmptyEnv("OFFICIAL_AI_DISPLAY_NAME") ??
     fileConfig.displayName ??
     "Nam简历 官方免费 AI"
   ).trim();
 
   const description = (
-    process.env.OFFICIAL_AI_DESCRIPTION ??
+    readNonEmptyEnv("OFFICIAL_AI_DESCRIPTION") ??
     fileConfig.description ??
     "开箱即用，无需配置 API Key，由服务端统一托管提供免费 AI 服务。"
   ).trim();
 
   const textModelName = (
-    process.env.OFFICIAL_AI_TEXT_MODEL_NAME ??
+    readNonEmptyEnv("OFFICIAL_AI_TEXT_MODEL_NAME") ??
     fileConfig.textModelName ??
     "官方免费模型"
   ).trim();
 
   const pdfModelName = (
-    process.env.OFFICIAL_AI_PDF_MODEL_NAME ??
+    readNonEmptyEnv("OFFICIAL_AI_PDF_MODEL_NAME") ??
     fileConfig.pdfModelName ??
     "官方免费多模态模型"
   ).trim();
 
   const rawPdfMode = (
-    process.env.OFFICIAL_AI_PDF_MODE ??
+    readNonEmptyEnv("OFFICIAL_AI_PDF_MODE") ??
     fileConfig.pdfMode ??
     ""
   ).trim();
@@ -209,7 +242,7 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
 
   if (rawEnabled && !isValid) {
     console.warn(
-      "[official-ai] Official AI is enabled in config, but apiKey, baseUrl, or textModel is missing/invalid. Keeping official service disabled.",
+      "[official-ai] Official AI is enabled in config, but apiKey, baseUrl, or textModel is missing/invalid. Keeping official service disabled."
     );
   }
 
@@ -246,8 +279,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
     };
   }
 
-  const sameModel =
-    !config.pdfModel || config.pdfModel === config.textModel;
+  const sameModel = !config.pdfModel || config.pdfModel === config.textModel;
 
   if (sameModel) {
     const supportsPdf = config.pdfMode !== "none";
@@ -310,24 +342,40 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
 /**
  * Server-only resolution from an official virtual slot to the real upstream connection.
  */
-export function resolveOfficialAIConnection(modelSlot: string): AIConnection {
+export function resolveOfficialAIConnection(
+  modelSlot: string,
+  options?: { requirePdf?: boolean; requireNativePdf?: boolean }
+): AIConnection {
   const config = loadOfficialAIConfig();
   if (!config.enabled) {
     throw new ResumeImportError("configRequired", 503);
   }
 
   const slot = modelSlot.trim();
+  const sameModel = !config.pdfModel || config.pdfModel === config.textModel;
   let targetModel = config.textModel;
+
   if (slot === OFFICIAL_PDF_MODEL_SLOT) {
     if (!config.pdfModel || config.pdfMode === "none") {
       throw new ResumeImportError("configRequired", 503);
     }
     targetModel = config.pdfModel;
-  } else if (
-    slot !== OFFICIAL_DEFAULT_MODEL_SLOT &&
-    slot !== OFFICIAL_TEXT_MODEL_SLOT
-  ) {
+  } else if (slot === OFFICIAL_DEFAULT_MODEL_SLOT) {
+    if (options?.requirePdf && config.pdfMode === "none") {
+      throw new ResumeImportError("invalidRequest", 400);
+    }
+    targetModel = config.textModel;
+  } else if (slot === OFFICIAL_TEXT_MODEL_SLOT) {
+    if (options?.requirePdf && (!sameModel || config.pdfMode === "none")) {
+      throw new ResumeImportError("invalidRequest", 400);
+    }
+    targetModel = config.textModel;
+  } else {
     throw new ResumeImportError("invalidProvider", 400);
+  }
+
+  if (options?.requireNativePdf && config.pdfMode !== "native") {
+    throw new ResumeImportError("invalidRequest", 400);
   }
 
   return {
@@ -339,12 +387,30 @@ export function resolveOfficialAIConnection(modelSlot: string): AIConnection {
   };
 }
 
-export function handleOfficialAIStatusRequest(): Response {
-  return Response.json(getPublicOfficialAIStatus(), {
+export function handleOfficialAIStatusRequest(userId?: string): Response {
+  const status = getPublicOfficialAIStatus();
+  if (status.enabled && userId) {
+    try {
+      const q = getOfficialAIQuotaStatus(userId);
+      status.quota = {
+        userUsed: q.userUsed,
+        userLimit: q.userLimit,
+        userRemaining: q.userRemaining,
+        dateUtc: q.dateUtc,
+      };
+    } catch {
+      // Keep status endpoint resilient if DB is unavailable during isolated tests
+    }
+  }
+  return Response.json(status, {
     status: 200,
     headers: {
       "Cache-Control": "no-store, no-cache, must-revalidate",
       Pragma: "no-cache",
     },
   });
+}
+
+export function resetOfficialAIConfigCache(): void {
+  cachedConfigFile = null;
 }

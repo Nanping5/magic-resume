@@ -6,12 +6,37 @@ import {
   type AIProvider,
 } from "../../config/ai-models";
 import {
-  MAX_PDF_IMPORT_PAGES, MAX_PDF_REQUEST_BYTES, PDF_IMPORT_PRESETS,
-  PDF_IMPORT_TIMEOUT_MS, type PdfImportConnection,
+  MAX_PDF_IMPORT_PAGES,
+  MAX_PDF_REQUEST_BYTES,
+  PDF_IMPORT_PRESETS,
+  PDF_IMPORT_TIMEOUT_MS,
+  type PdfImportConnection,
 } from "../../config/pdf-import";
-import { parseJsonPayload, ResumeImportError, RESUME_IMPORT_PROMPT, MARKDOWN_IMPORT_PROMPT, validateResume, VISION_TEST_PROMPT } from "../resume-import-schema";
+import {
+  parseJsonPayload,
+  ResumeImportError,
+  RESUME_IMPORT_PROMPT,
+  MARKDOWN_IMPORT_PROMPT,
+  validateResume,
+  VISION_TEST_PROMPT,
+} from "../resume-import-schema";
 import { validateMarkdownInput } from "../markdown-import";
-import { asRecord, buildAIRequest, fetchAI, readAIOutput, validateAIConnection, type AIGenerationInput } from "./ai-provider";
+import {
+  assertOfficialAIQuota,
+  estimateInputTokens,
+  extractInputTokenUsage,
+  recordOfficialAIUsage,
+} from "./ai-quota";
+import {
+  asRecord,
+  buildAIRequest,
+  fetchAI,
+  isOfficialAIRequest,
+  readAIOutput,
+  validateAIConnection,
+  type AIGenerationInput,
+} from "./ai-provider";
+import { authenticateRequest } from "./auth";
 export { readAIOutput as readVisionOutput } from "./ai-provider";
 
 type ImportInput = PdfImportConnection & (
@@ -26,6 +51,7 @@ type ImportInput = PdfImportConnection & (
 );
 
 const PDF_DATA_URL_PREFIX = "data:application/pdf;base64,";
+const PDF_BASE64_MAGIC = "JVBERi0"; // "%PDF-" in base64
 
 export function validateImportInput(value: unknown): ImportInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ResumeImportError("invalidRequest");
@@ -34,23 +60,34 @@ export function validateImportInput(value: unknown): ImportInput {
   const provider = (body.provider ?? "gemini") as AIProvider;
   if (!ALL_AI_PROVIDERS.includes(provider)) throw new ResumeImportError("invalidProvider");
   const preset = provider === "official" ? undefined : PDF_IMPORT_PRESETS[provider];
-  const connection = validateAIConnection({ ...body, provider, model: body.model ?? preset?.model });
-  if (body.format === "markdown") {
+  const isMarkdown = body.format === "markdown";
+  const hasNativePdfData = typeof body.pdfData === "string";
+  const connection = validateAIConnection(
+    { ...body, provider, model: body.model ?? preset?.model },
+    isMarkdown
+      ? undefined
+      : {
+          requirePdf: true,
+          requireNativePdf: hasNativePdfData,
+        }
+  );
+  if (isMarkdown) {
     if (body.test || body.images !== undefined || body.pdfData !== undefined) throw new ResumeImportError("invalidRequest");
     return { ...connection, format: "markdown", markdown: validateMarkdownInput(body.markdown), test: false };
   }
   if (body.format !== undefined && body.format !== "pdf") throw new ResumeImportError("invalidRequest");
 
   // Native PDF document mode (supported by Gemini, Anthropic, and OpenAI Responses protocols)
-  if (typeof body.pdfData === "string") {
+  if (hasNativePdfData) {
     if (body.test || body.images !== undefined) throw new ResumeImportError("invalidRequest");
     if (!protocolSupportsNativePdf(connection.protocol)) {
       throw new ResumeImportError("invalidRequest");
     }
-    const raw = body.pdfData.trim();
+    const raw = (body.pdfData as string).trim();
     if (!raw.startsWith(PDF_DATA_URL_PREFIX)) throw new ResumeImportError("invalidPdf");
     const base64 = raw.slice(PDF_DATA_URL_PREFIX.length);
     if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new ResumeImportError("invalidPdf");
+    if (!base64.startsWith(PDF_BASE64_MAGIC)) throw new ResumeImportError("invalidPdf");
     if (raw.length > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge", 413);
     const rawName = typeof body.fileName === "string" ? body.fileName.trim() : "";
     const fileName = rawName ? rawName.slice(0, 128) : "resume.pdf";
@@ -78,6 +115,7 @@ function generationInput(input: ImportInput): AIGenerationInput {
     system: MARKDOWN_IMPORT_PROMPT,
     text: JSON.stringify({ format: "markdown", document: input.markdown }),
     json: true,
+    maxTokens: 8192,
   };
   if (input.pdfFile) {
     return {
@@ -85,12 +123,15 @@ function generationInput(input: ImportInput): AIGenerationInput {
       text: "Extract this resume from the attached PDF document.",
       pdfFile: input.pdfFile,
       json: true,
+      maxTokens: 8192,
     };
   }
   return {
     system: input.test ? VISION_TEST_PROMPT : RESUME_IMPORT_PROMPT,
     text: input.test ? "Read the image." : "Extract this resume. Images are supplied in page order.",
-    images: input.images, json: true,
+    images: input.images,
+    json: true,
+    maxTokens: input.test ? 128 : 8192,
   };
 }
 
@@ -98,21 +139,52 @@ export function buildVisionRequest(input: ImportInput) {
   return buildAIRequest(input, generationInput(input));
 }
 
-export async function handleResumeImport(request: Request, fetcher: typeof fetch = fetch) {
+export async function handleResumeImport(
+  request: Request,
+  fetcher: typeof fetch = fetch,
+  options?: { userId?: string }
+) {
   try {
-    const input = validateImportInput(await readLimitedJson(request));
-    const response = await fetchAI(input, generationInput(input), combineAbortSignals([
+    const rawBody = asRecord(await readLimitedJson(request));
+    const isOfficial = isOfficialAIRequest(rawBody);
+    let authUserId = options?.userId;
+    if (isOfficial && !authUserId) {
+      authUserId = authenticateRequest(request)?.user.id;
+      if (!authUserId) {
+        return Response.json({ code: "unauthorized" }, { status: 401 });
+      }
+    }
+
+    const input = validateImportInput(rawBody);
+    const genInput = generationInput(input);
+    const estimatedTokens = estimateInputTokens(genInput);
+    if (isOfficial && authUserId) {
+      assertOfficialAIQuota(authUserId, estimatedTokens);
+    }
+
+    const response = await fetchAI(input, genInput, combineAbortSignals([
       request.signal,
       AbortSignal.timeout(PDF_IMPORT_TIMEOUT_MS),
     ]), fetcher);
+
+    let payloadJson: unknown = undefined;
     let parsed: unknown;
     try {
-      parsed = parseJsonPayload(readAIOutput(input.protocol, await response.json()));
+      payloadJson = await response.json();
+      parsed = parseJsonPayload(readAIOutput(input.protocol, payloadJson));
     } catch (error) {
       if (error instanceof ResumeImportError) throw error;
       if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) throw error;
       throw new ResumeImportError("invalidOutput", 502);
+    } finally {
+      if (isOfficial && authUserId) {
+        recordOfficialAIUsage(
+          authUserId,
+          extractInputTokenUsage(input.protocol, payloadJson, estimatedTokens)
+        );
+      }
     }
+
     if (input.test) {
       const code = asRecord(parsed).code;
       if (typeof code !== "string") throw new ResumeImportError("visionTestFailed", 502);

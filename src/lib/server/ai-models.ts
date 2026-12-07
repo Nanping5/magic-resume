@@ -24,6 +24,7 @@ import { ResumeImportError } from "../resume-import-schema";
 import { combineAbortSignals } from "../abort-signal";
 import { readLimitedJson } from "./ai-request";
 import { asRecord, fetchAIProvider, upstreamErrorCode } from "./ai-provider";
+import { assertPublicEndpointUrl } from "./ssrf";
 
 export interface FetchedModel {
   id: string;
@@ -365,6 +366,9 @@ export async function handleModelsRequest(
       request.signal,
       AbortSignal.timeout(30_000),
     ]);
+    await assertPublicEndpointUrl(baseUrl, {
+      resolveDns: fetcher === fetch,
+    });
     const providerFetch: typeof fetch = (url, options) =>
       fetchAIProvider(provider, url, options ?? {}, fetcher);
     let models: FetchedModel[];
@@ -401,38 +405,25 @@ export async function handleModelsRequest(
     if (provider !== "orcarouter") {
       if (body.includeCapabilities === true) {
         const allowLiveCatalog = fetcher === fetch;
-        const prevDisabled = process.env.MODEL_CAPABILITY_CATALOG_DISABLED;
-        if (!allowLiveCatalog) {
-          process.env.MODEL_CAPABILITY_CATALOG_DISABLED = "true";
-        }
-        try {
-          models = await Promise.all(
-            models.map(async (item) => {
-              const { _hint, ...rest } = item;
-              const resolved = await resolveModelCapability({
-                provider,
-                protocol: preset.protocol,
-                model: item.id,
-                providerHint: _hint,
-              });
-              return {
-                ...rest,
-                supportsImages: resolved.supportsImages,
-                supportsPdf: resolved.supportsPdf,
-                pdfMode: resolved.pdfMode,
-                capabilitySource: resolved.source,
-              };
-            }),
-          );
-        } finally {
-          if (!allowLiveCatalog) {
-            if (prevDisabled === undefined) {
-              delete process.env.MODEL_CAPABILITY_CATALOG_DISABLED;
-            } else {
-              process.env.MODEL_CAPABILITY_CATALOG_DISABLED = prevDisabled;
-            }
-          }
-        }
+        models = await Promise.all(
+          models.map(async (item) => {
+            const { _hint, ...rest } = item;
+            const resolved = await resolveModelCapability({
+              provider,
+              protocol: preset.protocol,
+              model: item.id,
+              providerHint: _hint,
+              allowLiveCatalog,
+            });
+            return {
+              ...rest,
+              supportsImages: resolved.supportsImages,
+              supportsPdf: resolved.supportsPdf,
+              pdfMode: resolved.pdfMode,
+              capabilitySource: resolved.source,
+            };
+          }),
+        );
       } else {
         models = models.map(({ _hint: _, ...rest }) => rest);
       }

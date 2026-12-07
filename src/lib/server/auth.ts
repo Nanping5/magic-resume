@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
-import { hashPassword, verifyPassword } from "./password";
+import {
+  hashPasswordAsync,
+  verifyDummyPasswordAsync,
+  verifyPasswordAsync,
+} from "./password";
 import {
   buildAuthCookie,
   buildClearAuthCookie,
@@ -9,7 +13,11 @@ import {
   verifyJwt,
 } from "./jwt";
 import { createCaptchaChallenge, verifyAndConsumeCaptcha } from "./captcha";
-import { enforceRateLimit, getRateLimitPolicies } from "./rate-limit";
+import {
+  enforceRateLimit,
+  getClientIp,
+  getRateLimitPolicies,
+} from "./rate-limit";
 import {
   normalizeUsername,
   validateCaptchaInput,
@@ -30,12 +38,19 @@ export interface AuthSuccess {
   expiresAt: number;
 }
 
+const MAX_AUTH_BODY_BYTES = 16 * 1024; // 16 KB
+const MAX_LOGIN_PASSWORD_LENGTH = 128;
+
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate",
   Pragma: "no-cache",
 };
 
-function jsonNoStore(body: unknown, status = 200, extraHeaders?: Record<string, string>) {
+function jsonNoStore(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+) {
   return Response.json(body, {
     status,
     headers: {
@@ -45,15 +60,45 @@ function jsonNoStore(body: unknown, status = 200, extraHeaders?: Record<string, 
   });
 }
 
-async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
+async function readJsonBody(
+  request: Request
+): Promise<{ body: Record<string, unknown> | null; tooLarge?: boolean }> {
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_AUTH_BODY_BYTES) {
+    return { body: null, tooLarge: true };
+  }
+
   try {
-    const parsed = await request.json();
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+    if (!request.body) {
+      return { body: null };
     }
-    return null;
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let raw = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_AUTH_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return { body: null, tooLarge: true };
+        }
+        raw += decoder.decode(value, { stream: true });
+      }
+      raw += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
+
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { body: parsed as Record<string, unknown> };
+    }
+    return { body: null };
   } catch {
-    return null;
+    return { body: null };
   }
 }
 
@@ -71,25 +116,64 @@ export function getUserById(id: string): PublicUser | null {
   };
 }
 
-export function authenticateRequest(request: Request): { user: PublicUser; token: string } | null {
+function getUserAuthRecordById(
+  id: string
+): { id: string; username: string; created_at: string; token_version: number } | null {
+  const db = getDb();
+  const row = db
+    .prepare(
+      "SELECT id, username, created_at, token_version FROM users WHERE id = ?"
+    )
+    .get(id) as
+    | { id: string; username: string; created_at: string; token_version: number }
+    | undefined;
+  return row ?? null;
+}
+
+export function authenticateRequest(
+  request: Request
+): { user: PublicUser; token: string } | null {
   const token = extractTokenFromRequest(request);
   if (!token) return null;
 
   const payload = verifyJwt(token);
   if (!payload) return null;
 
-  const user = getUserById(payload.sub);
-  if (!user) return null;
+  const row = getUserAuthRecordById(payload.sub);
+  if (!row) return null;
 
-  return { user, token };
+  // Enforce server-side token revocation via token_version
+  if (payload.ver !== Number(row.token_version ?? 1)) {
+    return null;
+  }
+
+  return {
+    user: {
+      id: row.id,
+      username: row.username,
+      createdAt: row.created_at,
+    },
+    token,
+  };
 }
 
-export function handleCaptchaRequest(request?: Request): Response {
+export function createUnauthorizedResponse(): Response {
+  return jsonNoStore(
+    {
+      code: "unauthorized",
+      error: "unauthorized",
+      message: "Authentication required",
+    },
+    401
+  );
+}
+
+export async function handleCaptchaRequest(request?: Request): Promise<Response> {
   if (request) {
     const blocked = enforceRateLimit(request, getRateLimitPolicies().captcha);
     if (blocked) return blocked;
   }
-  const challenge = createCaptchaChallenge();
+  const challenge = await createCaptchaChallenge();
   return jsonNoStore({
     captchaId: challenge.captchaId,
     image: challenge.image,
@@ -101,7 +185,10 @@ export async function handleRegisterRequest(request: Request): Promise<Response>
   const blocked = enforceRateLimit(request, getRateLimitPolicies().register);
   if (blocked) return blocked;
 
-  const body = await readJsonBody(request);
+  const { body, tooLarge } = await readJsonBody(request);
+  if (tooLarge) {
+    return jsonNoStore({ error: "payloadTooLarge" }, 413);
+  }
   if (!body) {
     return jsonNoStore({ error: "invalidRequest", message: "Invalid JSON payload" }, 400);
   }
@@ -157,15 +244,14 @@ export async function handleRegisterRequest(request: Request): Promise<Response>
 
   const now = new Date().toISOString();
   const userId = randomUUID();
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPasswordAsync(password);
 
   try {
     db.prepare(
-      `INSERT INTO users (id, username, username_normalized, password_hash, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO users (id, username, username_normalized, password_hash, token_version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`
     ).run(userId, username, normalized, passwordHash, now, now);
   } catch (error) {
-    // Handle concurrent unique constraint collision gracefully
     const message = error instanceof Error ? error.message : "";
     if (/UNIQUE constraint failed/i.test(message)) {
       return jsonNoStore(
@@ -180,7 +266,11 @@ export async function handleRegisterRequest(request: Request): Promise<Response>
   }
 
   const user: PublicUser = { id: userId, username, createdAt: now };
-  const { token, expiresAt, maxAgeSeconds } = signJwt({ sub: user.id, username: user.username });
+  const { token, expiresAt, maxAgeSeconds } = signJwt({
+    sub: user.id,
+    username: user.username,
+    ver: 1,
+  });
 
   return jsonNoStore(
     { user, expiresAt },
@@ -196,7 +286,10 @@ export async function handleLoginRequest(request: Request): Promise<Response> {
   const ipBlocked = enforceRateLimit(request, policies.loginIp);
   if (ipBlocked) return ipBlocked;
 
-  const body = await readJsonBody(request);
+  const { body, tooLarge } = await readJsonBody(request);
+  if (tooLarge) {
+    return jsonNoStore({ error: "payloadTooLarge" }, 413);
+  }
   if (!body) {
     return jsonNoStore({ error: "invalidRequest" }, 400);
   }
@@ -207,6 +300,9 @@ export async function handleLoginRequest(request: Request): Promise<Response> {
   const fieldErrors: Record<string, string> = {};
   if (!usernameRaw) fieldErrors.username = "usernameRequired";
   if (!passwordRaw) fieldErrors.password = "passwordRequired";
+  if (passwordRaw.length > MAX_LOGIN_PASSWORD_LENGTH) {
+    fieldErrors.password = "passwordTooLong";
+  }
 
   if (Object.keys(fieldErrors).length > 0) {
     const firstCode = Object.values(fieldErrors)[0];
@@ -214,18 +310,34 @@ export async function handleLoginRequest(request: Request): Promise<Response> {
   }
 
   const normalized = normalizeUsername(usernameRaw);
-  const userBlocked = enforceRateLimit(request, policies.loginUser, normalized);
+  // Scope per-account login throttle by IP+username so remote attackers cannot lock out known users.
+  const userThrottleKey = `${getClientIp(request)}:${normalized}`;
+  const userBlocked = enforceRateLimit(request, policies.loginUser, userThrottleKey);
   if (userBlocked) return userBlocked;
+
   const db = getDb();
   const row = db
     .prepare(
-      "SELECT id, username, password_hash, created_at FROM users WHERE username_normalized = ?"
+      "SELECT id, username, password_hash, token_version, created_at FROM users WHERE username_normalized = ?"
     )
     .get(normalized) as
-    | { id: string; username: string; password_hash: string; created_at: string }
+    | {
+        id: string;
+        username: string;
+        password_hash: string;
+        token_version: number;
+        created_at: string;
+      }
     | undefined;
 
-  if (!row || !verifyPassword(passwordRaw, row.password_hash)) {
+  if (!row) {
+    // Perform dummy scrypt derivation to equalize response timing for unknown usernames.
+    await verifyDummyPasswordAsync(passwordRaw);
+    return jsonNoStore({ error: "invalidCredentials" }, 401);
+  }
+
+  const passwordValid = await verifyPasswordAsync(passwordRaw, row.password_hash);
+  if (!passwordValid) {
     return jsonNoStore({ error: "invalidCredentials" }, 401);
   }
 
@@ -234,7 +346,11 @@ export async function handleLoginRequest(request: Request): Promise<Response> {
     username: row.username,
     createdAt: row.created_at,
   };
-  const { token, expiresAt, maxAgeSeconds } = signJwt({ sub: user.id, username: user.username });
+  const { token, expiresAt, maxAgeSeconds } = signJwt({
+    sub: user.id,
+    username: user.username,
+    ver: Number(row.token_version ?? 1),
+  });
 
   return jsonNoStore(
     { user, expiresAt },
@@ -246,6 +362,19 @@ export async function handleLoginRequest(request: Request): Promise<Response> {
 }
 
 export function handleLogoutRequest(request: Request): Response {
+  // Revoke active tokens server-side by bumping token_version.
+  const auth = authenticateRequest(request);
+  if (auth) {
+    try {
+      const db = getDb();
+      db.prepare(
+        "UPDATE users SET token_version = token_version + 1, updated_at = ? WHERE id = ?"
+      ).run(new Date().toISOString(), auth.user.id);
+    } catch (error) {
+      console.error("[auth] Failed to bump token_version on logout:", error);
+    }
+  }
+
   return jsonNoStore(
     { ok: true },
     200,
@@ -259,14 +388,15 @@ export function handleMeRequest(request: Request): Response {
   const blocked = enforceRateLimit(request, getRateLimitPolicies().authMe);
   if (blocked) return blocked;
 
+  const hasToken = Boolean(extractTokenFromRequest(request));
   const auth = authenticateRequest(request);
   if (!auth) {
+    // Return 200 { user: null } so unauthenticated landing page visits don't emit 401 console noise,
+    // while still clearing any stale/revoked auth cookie if one was presented.
     return jsonNoStore(
-      { error: "unauthorized" },
-      401,
-      {
-        "Set-Cookie": buildClearAuthCookie(request),
-      }
+      { user: null },
+      200,
+      hasToken ? { "Set-Cookie": buildClearAuthCookie(request) } : undefined
     );
   }
 

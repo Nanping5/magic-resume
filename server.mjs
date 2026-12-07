@@ -33,15 +33,20 @@ function getContentType(filePath) {
   return MIME_TYPES[extension] || "application/octet-stream";
 }
 
-function toHeaders(nodeHeaders) {
+function toHeaders(nodeHeaders, remoteAddress) {
   const headers = new Headers();
   for (const [key, value] of Object.entries(nodeHeaders)) {
     if (typeof value === "undefined") continue;
+    // Strip any client-spoofed internal IP header before injecting real socket IP.
+    if (key.toLowerCase() === "x-nam-client-ip") continue;
     if (Array.isArray(value)) {
       for (const item of value) headers.append(key, item);
     } else {
       headers.set(key, value);
     }
+  }
+  if (remoteAddress) {
+    headers.set("x-nam-client-ip", String(remoteAddress).replace(/^::ffff:/i, ""));
   }
   return headers;
 }
@@ -109,10 +114,18 @@ function appendSetCookie(res, value) {
   res.setHeader("set-cookie", [String(existing), value]);
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const hostHeader = req.headers.host || `localhost:${port}`;
-    const protocol = (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim();
+    const trustProxy = (process.env.TRUST_PROXY || "false").trim().toLowerCase();
+    const allowForwardedProto =
+      trustProxy === "true" ||
+      trustProxy === "1" ||
+      trustProxy === "cloudflare" ||
+      trustProxy === "reverse-proxy";
+    const protocol = allowForwardedProto
+      ? (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim()
+      : "http";
     const url = new URL(req.url || "/", `${protocol}://${hostHeader}`);
 
     if (tryServeStatic(req, res, url)) return;
@@ -121,7 +134,7 @@ createServer(async (req, res) => {
     const hasBody = method !== "GET" && method !== "HEAD";
     const init = {
       method,
-      headers: toHeaders(req.headers)
+      headers: toHeaders(req.headers, req.socket?.remoteAddress),
     };
 
     if (hasBody) {
@@ -158,3 +171,24 @@ createServer(async (req, res) => {
 }).listen(port, host, () => {
   console.log(`Server running at http://${host}:${port}`);
 });
+
+async function gracefulShutdown(signal) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  const hooks = Array.isArray(globalThis.__namShutdownHooks)
+    ? globalThis.__namShutdownHooks
+    : [];
+  server.close(async () => {
+    for (const hook of hooks) {
+      try {
+        await hook();
+      } catch (err) {
+        console.error("Shutdown hook error:", err);
+      }
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT"));

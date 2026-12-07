@@ -1,5 +1,7 @@
 import { getDb } from "./db";
 
+export const INTERNAL_CLIENT_IP_HEADER = "x-nam-client-ip";
+
 export interface RateLimitPolicy {
   name: string;
   limit: number;
@@ -72,25 +74,48 @@ export function getRateLimitPolicies() {
 }
 
 function sanitizeKeySegment(raw: string): string {
-  const cleaned = raw.trim().replace(/[^a-zA-Z0-9.:_-]/g, "");
+  const cleaned = raw.trim().replace(/^::ffff:/i, "").replace(/[^a-zA-Z0-9.:_-]/g, "");
   return cleaned.slice(0, 64) || "unknown";
 }
 
+/**
+ * Resolves the client IP safely.
+ * TRUST_PROXY defaults to "false" so spoofed headers (CF-Connecting-IP / X-Forwarded-For)
+ * cannot bypass IP rate limiting when deployed directly or behind a standard port mapping.
+ *
+ * Supported TRUST_PROXY values:
+ * - "" / "false" (default): uses server-injected socket remoteAddress (`x-nam-client-ip`).
+ * - "cloudflare": trusts `cf-connecting-ip`, falling back to server socket IP.
+ * - "true" / "reverse-proxy": trusts `x-real-ip` or the rightmost proxy-appended hop of `x-forwarded-for`,
+ *   falling back to server socket IP.
+ */
 export function getClientIp(request: Request): string {
-  const trustProxy = process.env.TRUST_PROXY !== "false";
-  if (trustProxy) {
+  const mode = (process.env.TRUST_PROXY ?? "false").trim().toLowerCase();
+
+  if (mode === "cloudflare") {
     const cfIp = request.headers.get("cf-connecting-ip");
     if (cfIp?.trim()) return sanitizeKeySegment(cfIp);
-
+  } else if (mode === "true" || mode === "reverse-proxy" || mode === "1") {
     const realIp = request.headers.get("x-real-ip");
     if (realIp?.trim()) return sanitizeKeySegment(realIp);
 
     const forwarded = request.headers.get("x-forwarded-for");
     if (forwarded?.trim()) {
-      const first = forwarded.split(",")[0];
-      if (first?.trim()) return sanitizeKeySegment(first);
+      const hops = forwarded
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      // Rightmost hop is appended by the trusted reverse proxy closest to this server.
+      const last = hops[hops.length - 1];
+      if (last) return sanitizeKeySegment(last);
     }
   }
+
+  const socketIp = request.headers.get(INTERNAL_CLIENT_IP_HEADER);
+  if (socketIp?.trim()) {
+    return sanitizeKeySegment(socketIp);
+  }
+
   return "local";
 }
 
@@ -118,7 +143,7 @@ export function consumeRateLimit(
   const fullKey = `${policy.name}:${bucketKey}`;
 
   writeCounter += 1;
-  if (writeCounter % 100 === 0) {
+  if (writeCounter % 50 === 0) {
     db.prepare("DELETE FROM rate_limits WHERE reset_at <= ?").run(now);
   }
 

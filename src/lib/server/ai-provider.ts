@@ -12,6 +12,7 @@ import {
 } from "../../config/orcarouter";
 import { ResumeImportError } from "../resume-import-schema";
 import { resolveOfficialAIConnection } from "./official-ai";
+import { assertPublicEndpointUrl } from "./ssrf";
 import { readUpstreamError } from "./upstream-error";
 
 export const asRecord = (value: unknown): Record<string, unknown> =>
@@ -109,10 +110,21 @@ function waitForRetry(delay: number, signal: AbortSignal) {
   });
 }
 
-export function validateAIConnection(value: unknown): AIConnection {
+export function isOfficialAIRequest(value: unknown): boolean {
+  const body = asRecord(value);
+  return (
+    body.provider === OFFICIAL_AI_PROVIDER ||
+    body.modelType === OFFICIAL_AI_PROVIDER
+  );
+}
+
+export function validateAIConnection(
+  value: unknown,
+  options?: { requirePdf?: boolean; requireNativePdf?: boolean }
+): AIConnection {
   const body = asRecord(value);
   if (body.provider === OFFICIAL_AI_PROVIDER) {
-    return resolveOfficialAIConnection(textValue(body.model));
+    return resolveOfficialAIConnection(textValue(body.model), options);
   }
   const provider = AI_PROVIDERS.find((provider) => provider === body.provider);
   if (!provider) throw new ResumeImportError("invalidProvider");
@@ -153,6 +165,7 @@ export interface AIGenerationInput {
   json?: boolean;
   stream?: boolean;
   disableThinking?: boolean;
+  maxTokens?: number;
 }
 
 export function buildAIRequest(
@@ -161,6 +174,7 @@ export function buildAIRequest(
 ) {
   const { protocol, model, apiKey } = connection;
   const { system, text, images = [], pdfFile, stream = false, json = false } = input;
+  const maxTokens = Math.max(1, Math.min(input.maxTokens ?? 8192, 16384));
   const base = connection.baseUrl
     .replace(/\/+$/, "")
     .replace(/\/(chat\/completions|responses|messages)$/, "");
@@ -174,6 +188,12 @@ export function buildAIRequest(
   if (protocol === "gemini") {
     headers["x-goog-api-key"] = apiKey;
     const method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+    const generationConfig: Record<string, unknown> = {
+      maxOutputTokens: maxTokens,
+    };
+    if (json) {
+      generationConfig.responseMimeType = "application/json";
+    }
     return {
       url: `${base.replace(/\/v1(beta)?$/, "")}/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ""))}:${method}`,
       headers,
@@ -191,9 +211,7 @@ export function buildAIRequest(
             ],
           },
         ],
-        ...(json
-          ? { generationConfig: { responseMimeType: "application/json" } }
-          : {}),
+        generationConfig,
       },
     };
   }
@@ -205,7 +223,7 @@ export function buildAIRequest(
       headers,
       body: {
         model,
-        max_tokens: 8192,
+        max_tokens: maxTokens,
         system,
         stream,
         messages: [
@@ -245,6 +263,7 @@ export function buildAIRequest(
       headers,
       body: {
         model,
+        max_output_tokens: maxTokens,
         instructions: system,
         store: false,
         stream,
@@ -277,7 +296,9 @@ export function buildAIRequest(
     headers,
     body: {
       model,
+      max_tokens: maxTokens,
       stream,
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
       ...(connection.provider === "deepseek" && input.disableThinking
         ? { thinking: { type: "disabled" } }
         : {}),
@@ -385,6 +406,10 @@ export async function fetchAI(
   includeUpstreamError = false,
 ) {
   const request = buildAIRequest(connection, input);
+  const usingProxy = Boolean(getProxyUrl()) && PROXY_ELIGIBLE_PROVIDERS.has(connection.provider);
+  await assertPublicEndpointUrl(request.url, {
+    resolveDns: fetcher === fetch && !usingProxy,
+  });
   const body = JSON.stringify(request.body);
   let response: Response | undefined;
   for (let attempt = 0; attempt <= UPSTREAM_RETRY_DELAYS_MS.length; attempt++) {
@@ -496,6 +521,7 @@ export function readStreamDelta(protocol: AIProtocol, value: unknown): string {
 export async function* textDeltas(
   body: ReadableStream<Uint8Array>,
   protocol: AIProtocol,
+  onRawEvent?: (payload: unknown) => void,
 ): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -505,7 +531,9 @@ export async function* textDeltas(
     const data = dataLines.join("\n");
     dataLines = [];
     if (!data || data === "[DONE]") return "";
-    return readStreamDelta(protocol, JSON.parse(data));
+    const parsed = JSON.parse(data);
+    onRawEvent?.(parsed);
+    return readStreamDelta(protocol, parsed);
   };
   try {
     while (true) {
@@ -538,21 +566,37 @@ export function createTextStream(
   body: ReadableStream<Uint8Array>,
   protocol: AIProtocol,
   abort: AbortController,
+  options?: {
+    onRawEvent?: (payload: unknown) => void;
+    onComplete?: () => void;
+  },
 ) {
-  const iterator = textDeltas(body, protocol);
+  let completed = false;
+  const notifyComplete = () => {
+    if (completed) return;
+    completed = true;
+    options?.onComplete?.();
+  };
+  const iterator = textDeltas(body, protocol, options?.onRawEvent);
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await iterator.next();
-        if (next.done) controller.close();
-        else controller.enqueue(encoder.encode(next.value));
+        if (next.done) {
+          notifyComplete();
+          controller.close();
+        } else {
+          controller.enqueue(encoder.encode(next.value));
+        }
       } catch (error) {
+        notifyComplete();
         controller.error(error);
         abort.abort();
       }
     },
     async cancel() {
+      notifyComplete();
       abort.abort();
       await iterator.return(undefined);
     },

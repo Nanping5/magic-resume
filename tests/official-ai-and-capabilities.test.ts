@@ -13,6 +13,7 @@ import { createAIConfigStore } from "../src/store/useAIConfigStore";
 import {
   getPublicOfficialAIStatus,
   OFFICIAL_DEFAULT_MODEL_SLOT,
+  resetOfficialAIConfigCache,
   resolveOfficialAIConnection,
 } from "../src/lib/server/official-ai";
 import {
@@ -65,6 +66,8 @@ beforeEach(() => {
   for (const key of OFFICIAL_ENV_KEYS) {
     delete process.env[key];
   }
+  process.env.DATABASE_PATH = ":memory:";
+  resetOfficialAIConfigCache();
   resetPublicCatalogCacheForTesting();
 });
 
@@ -72,6 +75,8 @@ afterEach(() => {
   for (const key of OFFICIAL_ENV_KEYS) {
     delete process.env[key];
   }
+  delete process.env.DATABASE_PATH;
+  resetOfficialAIConfigCache();
   resetPublicCatalogCacheForTesting();
   if (tempDir) {
     rmSync(tempDir, { recursive: true, force: true });
@@ -80,15 +85,16 @@ afterEach(() => {
 });
 
 test("official free AI is hidden when disabled and exposes zero secrets when enabled via backend config file", async () => {
-  // Default config/official-ai.json has enabled: false
+  // Missing config file => disabled
+  tempDir = mkdtempSync(join(tmpdir(), "nam-official-ai-"));
+  process.env.OFFICIAL_AI_CONFIG_PATH = join(tempDir, "non-existent.json");
   const disabledStatus = getPublicOfficialAIStatus();
   assert.equal(disabledStatus.enabled, false);
   assert.deepEqual(disabledStatus.models, []);
   assert.equal(disabledStatus.defaultTextModelId, null);
   assert.equal(disabledStatus.defaultPdfModelId, null);
 
-  // Enable via backend JSON config file
-  tempDir = mkdtempSync(join(tmpdir(), "nam-official-ai-"));
+  // Enable via backend JSON config file, even if compose-style empty env vars are present
   const configFile = join(tempDir, "official-ai.json");
   writeFileSync(
     configFile,
@@ -108,6 +114,9 @@ test("official free AI is hidden when disabled and exposes zero secrets when ena
     "utf8",
   );
   process.env.OFFICIAL_AI_CONFIG_PATH = configFile;
+  process.env.OFFICIAL_AI_ENABLED = " ";
+  process.env.OFFICIAL_AI_API_KEY = "";
+  resetOfficialAIConfigCache();
 
   const status = getPublicOfficialAIStatus();
   assert.equal(status.enabled, true);
@@ -128,7 +137,27 @@ test("official free AI is hidden when disabled and exposes zero secrets when ena
   assert.equal(resolved.baseUrl, "https://internal-gateway.example/v1");
   assert.equal(resolved.model, "gpt-4o-mini");
 
-  // End-to-end handleTextRequest works with provider: "official" and empty frontend apiKey
+  // Unauthenticated request to Official Free AI MUST be rejected with 401
+  const anonResp = await handleTextRequest(
+    new Request("http://localhost/api/ai-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        connection: {
+          provider: "official",
+          protocol: "chat-completions",
+          apiKey: "",
+          model: OFFICIAL_DEFAULT_MODEL_SLOT,
+          baseUrl: "",
+        },
+      }),
+    }),
+    "test",
+    (() => assert.fail("unauthenticated request must never call upstream")) as typeof fetch,
+  );
+  assert.equal(anonResp.status, 401);
+
+  // Authenticated handleTextRequest works with provider: "official" and empty frontend apiKey
   let capturedAuthHeader = "";
   let capturedUrl = "";
   const resp = await handleTextRequest(
@@ -153,6 +182,7 @@ test("official free AI is hidden when disabled and exposes zero secrets when ena
         choices: [{ message: { content: "OK" } }],
       });
     }) as typeof fetch,
+    { userId: "user-official-1" },
   );
 
   assert.equal(resp.status, 200);

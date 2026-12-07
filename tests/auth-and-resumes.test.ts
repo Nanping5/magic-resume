@@ -50,7 +50,7 @@ async function registerTestUser(
   password: string,
   ip = "203.0.113.10"
 ): Promise<{ user: { id: string; username: string }; cookie: string }> {
-  const challenge = createCaptchaChallenge({ includeCodeForTest: true });
+  const challenge = await createCaptchaChallenge({ includeCodeForTest: true });
   const response = await handleRegisterRequest(
     jsonRequest(
       "http://localhost:3000/api/auth/register",
@@ -62,7 +62,7 @@ async function registerTestUser(
         captchaId: challenge.captchaId,
         captchaCode: challenge._codeForTest!.toLowerCase(),
       },
-      { "x-forwarded-for": ip }
+      { "x-nam-client-ip": ip }
     )
   );
   assert.equal(response.status, 201);
@@ -85,10 +85,12 @@ afterEach(() => {
   delete process.env.JWT_SECRET;
 });
 
-test("captcha generation, case-insensitive verification, single-use, and expiry", () => {
+test("captcha generation emits raster PNG without plaintext SVG text, verifies case-insensitively, single-use, and expiry", async () => {
   const now = 1_700_000_000_000;
-  const c1 = createCaptchaChallenge({ nowMs: now, includeCodeForTest: true });
-  assert.ok(c1.image.startsWith("data:image/svg+xml;base64,"));
+  const c1 = await createCaptchaChallenge({ nowMs: now, includeCodeForTest: true });
+  assert.ok(c1.image.startsWith("data:image/png;base64,"));
+  const pngBytes = Buffer.from(c1.image.slice("data:image/png;base64,".length), "base64");
+  assert.deepEqual(Array.from(pngBytes.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
   assert.equal(c1._codeForTest?.length, 4);
 
   // Case-insensitive success
@@ -103,7 +105,7 @@ test("captcha generation, case-insensitive verification, single-use, and expiry"
   );
 
   // Expired captcha fails
-  const c2 = createCaptchaChallenge({ nowMs: now, includeCodeForTest: true });
+  const c2 = await createCaptchaChallenge({ nowMs: now, includeCodeForTest: true });
   assert.equal(
     verifyAndConsumeCaptcha(c2.captchaId, c2._codeForTest!, { nowMs: c2.expiresAt + 1 }),
     false
@@ -129,7 +131,7 @@ test("registration validates fields, uniqueness, captcha, and auto-logs in with 
   assert.equal(badBody.fieldErrors.captchaCode, "captchaRequired");
 
   // Wrong captcha fails
-  const cWrong = createCaptchaChallenge({ includeCodeForTest: true });
+  const cWrong = await createCaptchaChallenge({ includeCodeForTest: true });
   const wrongCaptchaResp = await handleRegisterRequest(
     jsonRequest("http://localhost:3000/api/auth/register", "POST", {
       username: "alice_dev",
@@ -157,7 +159,7 @@ test("registration validates fields, uniqueness, captcha, and auto-logs in with 
   assert.equal(meData.user.username, "Alice_Dev");
 
   // Case-insensitive duplicate username rejected with 409
-  const cDup = createCaptchaChallenge({ includeCodeForTest: true });
+  const cDup = await createCaptchaChallenge({ includeCodeForTest: true });
   const dupResp = await handleRegisterRequest(
     jsonRequest("http://localhost:3000/api/auth/register", "POST", {
       username: "alice_dev",
@@ -352,11 +354,11 @@ test("rate limiting enforces window thresholds, resets after expiry, and blocks 
   process.env.RATE_LIMIT_CAPTCHA_MAX = "2";
   try {
     const req1 = new Request("http://localhost:3000/api/auth/captcha", {
-      headers: { "x-forwarded-for": "192.0.2.55" },
+      headers: { "x-nam-client-ip": "192.0.2.55" },
     });
-    assert.equal(handleCaptchaRequest(req1).status, 200);
-    assert.equal(handleCaptchaRequest(req1).status, 200);
-    const limited = handleCaptchaRequest(req1);
+    assert.equal((await handleCaptchaRequest(req1)).status, 200);
+    assert.equal((await handleCaptchaRequest(req1)).status, 200);
+    const limited = await handleCaptchaRequest(req1);
     assert.equal(limited.status, 429);
     assert.ok(Number(limited.headers.get("retry-after")) >= 1);
     assert.equal(((await limited.json()) as { error: string }).error, "tooManyRequests");

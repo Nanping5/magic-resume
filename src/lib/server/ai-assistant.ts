@@ -12,20 +12,31 @@ import {
 } from "../ai-assistant";
 import { ResumeImportError, parseJsonPayload } from "../resume-import-schema";
 import {
+  assertOfficialAIQuota,
+  estimateInputTokens,
+  extractInputTokenUsage,
+  recordOfficialAIUsage,
+} from "./ai-quota";
+import {
   asRecord,
   fetchAI,
+  isOfficialAIRequest,
   readAIOutput,
   validateAIConnection,
 } from "./ai-provider";
 import { readLimitedJson } from "./ai-request";
+import { authenticateRequest } from "./auth";
 import {
   buildAssistantSystemPrompt,
   buildAssistantUserPrompt,
 } from "./resume-skills";
 import { upstreamErrorResponse } from "./upstream-error";
 
+const MAX_ASSISTANT_BODY_BYTES = 256 * 1024; // 256 KB
 const MAX_UNITS = 40;
 const MAX_UNIT_TEXT_LENGTH = 6000;
+const MAX_TOTAL_UNITS_CHARS = 60_000;
+const MAX_LABEL_LENGTH = 80;
 const MAX_JD_LENGTH = 12000;
 const MAX_INSTRUCTION_LENGTH = 4000;
 
@@ -53,39 +64,42 @@ function defaultCategoryForMode(mode: AssistantMode): SuggestionCategory {
   }
 }
 
+function sanitizeLabel(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const cleaned = value.replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_LABEL_LENGTH);
+  return cleaned || fallback;
+}
+
 function normalizeUnits(rawUnits: unknown): EditableResumeUnit[] {
   if (!Array.isArray(rawUnits)) return [];
   const seen = new Set<string>();
   const units: EditableResumeUnit[] = [];
+  let totalChars = 0;
 
   for (const item of rawUnits) {
     if (units.length >= MAX_UNITS) break;
     const rec = asRecord(item);
-    const targetId = typeof rec.targetId === "string" ? rec.targetId.trim() : "";
+    const targetId =
+      typeof rec.targetId === "string"
+        ? rec.targetId.trim().slice(0, 128)
+        : "";
     const plainText =
       typeof rec.plainText === "string"
         ? rec.plainText.trim().slice(0, MAX_UNIT_TEXT_LENGTH)
         : "";
     if (!targetId || !plainText || seen.has(targetId)) continue;
+    if (totalChars + plainText.length > MAX_TOTAL_UNITS_CHARS) break;
 
     seen.add(targetId);
+    totalChars += plainText.length;
     units.push({
       targetId,
-      sectionId:
-        typeof rec.sectionId === "string" && rec.sectionId.trim()
-          ? rec.sectionId.trim()
-          : "basic",
-      sectionLabel:
-        typeof rec.sectionLabel === "string" && rec.sectionLabel.trim()
-          ? rec.sectionLabel.trim()
-          : targetId,
-      itemLabel:
-        typeof rec.itemLabel === "string" && rec.itemLabel.trim()
-          ? rec.itemLabel.trim()
-          : targetId,
+      sectionId: sanitizeLabel(rec.sectionId, "basic"),
+      sectionLabel: sanitizeLabel(rec.sectionLabel, targetId),
+      itemLabel: sanitizeLabel(rec.itemLabel, targetId),
       fieldType: rec.fieldType === "text" ? "text" : "html",
       plainText,
-      rawValue: typeof rec.rawValue === "string" ? rec.rawValue : plainText,
+      rawValue: plainText,
     });
   }
 
@@ -175,10 +189,27 @@ function normalizeSuggestions(
 
 export async function handleAIAssistantRequest(
   request: Request,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
+  options?: { userId?: string }
 ): Promise<Response> {
   try {
-    const body = asRecord(await readLimitedJson(request, 512 * 1024));
+    const body = asRecord(await readLimitedJson(request, MAX_ASSISTANT_BODY_BYTES));
+    const isOfficial = isOfficialAIRequest(body.connection) || isOfficialAIRequest(body);
+
+    let authUserId = options?.userId;
+    if (isOfficial && !authUserId) {
+      authUserId = authenticateRequest(request)?.user.id;
+      if (!authUserId) {
+        return Response.json(
+          {
+            code: "unauthorized",
+            error: { code: "unauthorized", message: "Authentication required" },
+          },
+          { status: 401 }
+        );
+      }
+    }
+
     const connection = validateAIConnection(body.connection);
     const mode = parseMode(body.mode);
     if (!mode) {
@@ -249,6 +280,20 @@ export async function handleAIAssistantRequest(
       customInstruction: customInstruction || undefined,
     });
 
+    const generationInput = {
+      system,
+      text,
+      json: true,
+      stream: false,
+      disableThinking: true,
+      maxTokens: 4096,
+    };
+
+    const estimatedTokens = estimateInputTokens(generationInput);
+    if (isOfficial && authUserId) {
+      assertOfficialAIQuota(authUserId, estimatedTokens);
+    }
+
     const abort = new AbortController();
     const signal = combineAbortSignals([
       request.signal,
@@ -256,29 +301,28 @@ export async function handleAIAssistantRequest(
       AbortSignal.timeout(120_000),
     ]);
 
-    const response = await fetchAI(
-      connection,
-      {
-        system,
-        text,
-        json: true,
-        stream: false,
-        disableThinking: true,
-      },
-      signal,
-      fetcher
-    );
+    const response = await fetchAI(connection, generationInput, signal, fetcher);
 
+    let payloadJson: unknown = undefined;
     let output: string;
     try {
-      output = readAIOutput(connection.protocol, await response.json());
+      payloadJson = await response.json();
+      output = readAIOutput(connection.protocol, payloadJson);
     } catch (error) {
       if (error instanceof ResumeImportError) throw error;
+      if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) throw error;
       throw new ResumeImportError("invalidOutput", 502);
+    } finally {
+      if (isOfficial && authUserId) {
+        recordOfficialAIUsage(
+          authUserId,
+          extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens)
+        );
+      }
     }
 
     const parsed = asRecord(parseJsonPayload(output));
-    if (!Array.isArray(parsed.suggestions) && typeof parsed.summary !== "string") {
+    if (!Array.isArray(parsed.suggestions)) {
       throw new ResumeImportError("invalidOutput", 502);
     }
 

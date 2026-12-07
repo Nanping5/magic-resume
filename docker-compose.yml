@@ -10,18 +10,24 @@ services:
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - DATABASE_PATH=/app/data/nam-resume.db
-      - JWT_SECRET=${JWT_SECRET:-change-this-to-a-long-random-secret-at-least-32-chars}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set to a random string of at least 32 characters}
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
-      - COOKIE_SECURE=${COOKIE_SECURE:-false}
-      - OFFICIAL_AI_ENABLED=${OFFICIAL_AI_ENABLED:-false}
-      - OFFICIAL_AI_UPSTREAM_PROVIDER=${OFFICIAL_AI_UPSTREAM_PROVIDER:-openai}
-      - OFFICIAL_AI_PROTOCOL=${OFFICIAL_AI_PROTOCOL:-chat-completions}
-      - OFFICIAL_AI_BASE_URL=${OFFICIAL_AI_BASE_URL:-https://api.openai.com/v1}
+      - COOKIE_SECURE=${COOKIE_SECURE:-}
+      - TRUST_PROXY=${TRUST_PROXY:-false}
+      - OFFICIAL_AI_ENABLED=${OFFICIAL_AI_ENABLED:-}
+      - OFFICIAL_AI_UPSTREAM_PROVIDER=${OFFICIAL_AI_UPSTREAM_PROVIDER:-}
+      - OFFICIAL_AI_PROTOCOL=${OFFICIAL_AI_PROTOCOL:-}
+      - OFFICIAL_AI_BASE_URL=${OFFICIAL_AI_BASE_URL:-}
       - OFFICIAL_AI_API_KEY=${OFFICIAL_AI_API_KEY:-}
       - OFFICIAL_AI_TEXT_MODEL=${OFFICIAL_AI_TEXT_MODEL:-}
       - OFFICIAL_AI_PDF_MODEL=${OFFICIAL_AI_PDF_MODEL:-}
-      - OFFICIAL_AI_PDF_MODE=${OFFICIAL_AI_PDF_MODE:-image}
+      - OFFICIAL_AI_PDF_MODE=${OFFICIAL_AI_PDF_MODE:-}
+      - OFFICIAL_AI_USER_DAILY_INPUT_TOKENS=${OFFICIAL_AI_USER_DAILY_INPUT_TOKENS:-2000000}
+      - ALLOW_PRIVATE_AI_ENDPOINTS=${ALLOW_PRIVATE_AI_ENDPOINTS:-false}
     volumes:
-      - ./data:/app/data
+      - nam_resume_data:/app/data
       - ./config:/app/config:ro
     restart: always
+
+volumes:
+  nam_resume_data:

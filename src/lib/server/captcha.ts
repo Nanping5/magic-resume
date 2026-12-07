@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import sharp from "sharp";
 import { getDb } from "./db";
 
 // Unambiguous alphanumeric characters (no 0/O, 1/I/L)
@@ -20,52 +21,66 @@ function generateCode(): string {
   return code;
 }
 
-function renderCaptchaSvg(code: string): string {
-  const width = 132;
-  const height = 44;
-
+/**
+ * Renders an internal SVG that is ALWAYS rasterized via sharp into a PNG image
+ * before leaving the server, so plaintext characters never appear in client payloads.
+ */
+function buildInternalCaptchaSvg(code: string): string {
+  const width = 140;
+  const height = 46;
   const palette = ["#171717", "#1d4ed8", "#0f766e", "#7c2d12", "#4338ca", "#334155"];
 
   const noiseLines: string[] = [];
-  for (let i = 0; i < 4; i += 1) {
-    const x1 = randomInt(0, 28);
-    const y1 = randomInt(4, height - 4);
-    const cx = randomInt(32, width - 32);
-    const cy = randomInt(2, height - 2);
-    const x2 = randomInt(width - 28, width);
-    const y2 = randomInt(4, height - 4);
+  for (let i = 0; i < 6; i += 1) {
+    const x1 = randomInt(0, 26);
+    const y1 = randomInt(3, height - 3);
+    const cx1 = randomInt(28, 70);
+    const cy1 = randomInt(2, height - 2);
+    const cx2 = randomInt(70, width - 28);
+    const cy2 = randomInt(2, height - 2);
+    const x2 = randomInt(width - 26, width);
+    const y2 = randomInt(3, height - 3);
     const stroke = palette[randomInt(0, palette.length)];
     noiseLines.push(
-      `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-opacity="0.22" stroke-width="1.35" stroke-linecap="round" />`
+      `<path d="M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-opacity="0.28" stroke-width="1.4" stroke-linecap="round" />`
     );
   }
 
   const noiseDots: string[] = [];
-  for (let i = 0; i < 18; i += 1) {
-    const cx = randomInt(4, width - 4);
-    const cy = randomInt(4, height - 4);
-    const r = (randomInt(8, 18) / 10).toFixed(1);
+  for (let i = 0; i < 36; i += 1) {
+    const cx = randomInt(3, width - 3);
+    const cy = randomInt(3, height - 3);
+    const r = (randomInt(7, 17) / 10).toFixed(1);
     const fill = palette[randomInt(0, palette.length)];
-    noiseDots.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="0.22" />`);
+    noiseDots.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="0.28" />`);
   }
 
   const chars = code.split("").map((char, index) => {
-    const x = 18 + index * 27 + randomInt(-2, 3);
-    const y = 30 + randomInt(-4, 4);
-    const rotate = randomInt(-18, 19);
-    const fontSize = randomInt(23, 28);
+    const x = 18 + index * 29 + randomInt(-3, 4);
+    const y = 32 + randomInt(-4, 5);
+    const rotate = randomInt(-22, 23);
+    const skewX = randomInt(-12, 13);
+    const fontSize = randomInt(24, 29);
     const fill = palette[randomInt(0, palette.length)];
-    return `<text x="${x}" y="${y}" fill="${fill}" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="${fontSize}" font-weight="700" transform="rotate(${rotate} ${x} ${y})">${char}</text>`;
+    return `<text x="${x}" y="${y}" fill="${fill}" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="700" transform="rotate(${rotate} ${x} ${y}) skewX(${skewX})">${char}</text>`;
   });
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" rx="8" fill="#f5f5f5" />`,
     ...noiseDots,
-    ...noiseLines,
     ...chars,
+    ...noiseLines,
     `</svg>`,
   ].join("");
+}
+
+async function rasterizeCaptchaPng(code: string): Promise<string> {
+  const svg = buildInternalCaptchaSvg(code);
+  const pngBuffer = await sharp(Buffer.from(svg, "utf8"))
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  return `data:image/png;base64,${pngBuffer.toString("base64")}`;
 }
 
 export interface CaptchaChallenge {
@@ -76,10 +91,10 @@ export interface CaptchaChallenge {
   _codeForTest?: string;
 }
 
-export function createCaptchaChallenge(options?: {
+export async function createCaptchaChallenge(options?: {
   nowMs?: number;
   includeCodeForTest?: boolean;
-}): CaptchaChallenge {
+}): Promise<CaptchaChallenge> {
   const db = getDb();
   const now = options?.nowMs ?? Date.now();
 
@@ -95,8 +110,7 @@ export function createCaptchaChallenge(options?: {
     "INSERT INTO captcha_challenges (id, answer_hash, expires_at, created_at) VALUES (?, ?, ?, ?)"
   ).run(captchaId, answerHash, expiresAt, now);
 
-  const svg = renderCaptchaSvg(code);
-  const image = `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+  const image = await rasterizeCaptchaPng(code);
 
   return options?.includeCodeForTest
     ? { captchaId, image, expiresAt, _codeForTest: code }
@@ -122,8 +136,8 @@ export function verifyAndConsumeCaptcha(
   const now = options?.nowMs ?? Date.now();
 
   const row = db
-    .prepare("SELECT id, answer_hash, expires_at FROM captcha_challenges WHERE id = ?")
-    .get(id) as { id: string; answer_hash: string; expires_at: number } | undefined;
+    .prepare("SELECT answer_hash, expires_at FROM captcha_challenges WHERE id = ?")
+    .get(id) as { answer_hash: string; expires_at: number } | undefined;
 
   if (!row) {
     return false;
@@ -132,7 +146,7 @@ export function verifyAndConsumeCaptcha(
   // Always delete immediately so every challenge is strictly single-use
   db.prepare("DELETE FROM captcha_challenges WHERE id = ?").run(id);
 
-  if (Number(row.expires_at) <= now) {
+  if (row.expires_at <= now) {
     return false;
   }
 

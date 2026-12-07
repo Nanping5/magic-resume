@@ -370,7 +370,7 @@ export function modelSupportsPdf(provider: AIProvider, model: string): boolean {
   if (builtin) return builtin.supportsPdf;
   // Explicit text-only / non-vision families must never be marked as PDF-capable.
   if (
-    /(?:embedding|rerank|whisper|tts|moderation|dall-e|imagen|bge-|e5-|deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3|gpt-3\.5|o1-mini|o3-mini)/i.test(
+    /(?:embedding|rerank|whisper|tts|speech|audio|realtime|moderation|dall-e|imagen|veo-|bge-|e5-|deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3|gpt-3\.5|o1-mini|o1-preview|o3-mini|qwen-turbo|qwen-plus|qwen-max|qwq|coder|math)/i.test(
       id,
     )
   ) {

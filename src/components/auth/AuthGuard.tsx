@@ -8,10 +8,19 @@ import { useTranslations } from "@/i18n/compat/client";
 
 export function sanitizeRedirectPath(raw: string | null | undefined): string {
   if (!raw || typeof raw !== "string") return "/app/dashboard/resumes";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login") || raw.startsWith("/register")) {
+  const trimmed = raw.trim();
+  // Reject protocol-relative ("//"), backslash-prefixed ("/\evil.com"), control chars, or auth loops.
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\r\n\t]/.test(trimmed) ||
+    trimmed.startsWith("/login") ||
+    trimmed.startsWith("/register")
+  ) {
     return "/app/dashboard/resumes";
   }
-  return raw;
+  return trimmed;
 }
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {

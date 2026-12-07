@@ -1,13 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { handleModelsRequest } from "@/lib/server/ai-models";
-import { enforceRateLimit, getRateLimitPolicies } from "@/lib/server/rate-limit";
+import { getRateLimitPolicies } from "@/lib/server/rate-limit";
+import { withAuthenticatedRoute } from "@/lib/server/route-auth";
 
 export const Route = createFileRoute("/api/models")({
   server: {
     handlers: {
       POST: ({ request }) =>
-        enforceRateLimit(request, getRateLimitPolicies().ai) ??
-        handleModelsRequest(request),
+        withAuthenticatedRoute(request, getRateLimitPolicies().ai, () =>
+          handleModelsRequest(request)
+        ),
     },
   },
 });

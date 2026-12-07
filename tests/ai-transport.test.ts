@@ -36,10 +36,15 @@ test("model discovery uses AI_PROXY_URL for eligible Node providers and leaves o
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
   await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   const savedProxy = process.env.AI_PROXY_URL;
+  const savedAllowPrivate = process.env.ALLOW_PRIVATE_AI_ENDPOINTS;
   process.env.AI_PROXY_URL = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  // This test runs mock HTTP servers on loopback 127.0.0.1.
+  process.env.ALLOW_PRIVATE_AI_ENDPOINTS = "true";
   t.after(async () => {
     if (savedProxy === undefined) delete process.env.AI_PROXY_URL;
     else process.env.AI_PROXY_URL = savedProxy;
+    if (savedAllowPrivate === undefined) delete process.env.ALLOW_PRIVATE_AI_ENDPOINTS;
+    else process.env.ALLOW_PRIVATE_AI_ENDPOINTS = savedAllowPrivate;
     for (const socket of sockets) socket.destroy();
     await Promise.all([upstream, proxy].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   });

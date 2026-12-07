@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const DEFAULT_DB_FILENAME = "nam-resume.db";
+const LATEST_SCHEMA_VERSION = 2;
 
 let cachedDb: DatabaseSync | null = null;
 let cachedDbPath: string | null = null;
@@ -18,12 +19,31 @@ export function resolveDatabasePath(): string {
   return resolve(dataDir, DEFAULT_DB_FILENAME);
 }
 
+function getUserVersion(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA user_version;").get() as
+    | { user_version?: number }
+    | undefined;
+  return Number(row?.user_version ?? 0);
+}
+
+function tableHasColumn(
+  db: DatabaseSync,
+  tableName: string,
+  columnName: string
+): boolean {
+  const cols = db.prepare(`PRAGMA table_info(${tableName});`).all() as Array<{
+    name?: string;
+  }>;
+  return cols.some((col) => col.name === columnName);
+}
+
 function initializeSchema(db: DatabaseSync, isMemory: boolean) {
+  // Set busy_timeout BEFORE WAL so concurrent startups don't hit SQLITE_BUSY.
+  db.exec("PRAGMA busy_timeout = 5000;");
   if (!isMemory) {
     db.exec("PRAGMA journal_mode = WAL;");
   }
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -31,6 +51,7 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean) {
       username TEXT NOT NULL UNIQUE,
       username_normalized TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      token_version INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -67,7 +88,31 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean) {
 
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset
       ON rate_limits(reset_at);
+
+    CREATE TABLE IF NOT EXISTS ai_usage_daily (
+      user_id TEXT NOT NULL,
+      date_utc TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+      total_input_tokens INTEGER NOT NULL DEFAULT 0,
+      request_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, date_utc)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_daily_date
+      ON ai_usage_daily(date_utc);
   `);
+
+  const currentVersion = getUserVersion(db);
+  if (currentVersion < 2) {
+    if (!tableHasColumn(db, "users", "token_version")) {
+      db.exec(
+        "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;"
+      );
+    }
+    db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION};`);
+  }
 }
 
 export function getDb(): DatabaseSync {
@@ -95,10 +140,22 @@ export function getDb(): DatabaseSync {
   initializeSchema(db, isMemory);
   cachedDb = db;
   cachedDbPath = targetPath;
+  registerShutdownHook();
   return db;
 }
 
-/** Reset the cached database handle (primarily for isolated tests). */
+let shutdownRegistered = false;
+function registerShutdownHook() {
+  if (shutdownRegistered) return;
+  shutdownRegistered = true;
+  const g = globalThis as typeof globalThis & {
+    __namShutdownHooks?: Array<() => Promise<void> | void>;
+  };
+  g.__namShutdownHooks ??= [];
+  g.__namShutdownHooks.push(() => closeDb());
+}
+
+/** Reset/close the cached database handle (used on graceful shutdown and isolated tests). */
 export function closeDb(): void {
   if (cachedDb) {
     try {
