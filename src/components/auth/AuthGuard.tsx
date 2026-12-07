@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useResumeStore } from "@/store/useResumeStore";
+import { useAIConfigStore } from "@/store/useAIConfigStore";
 import { usePathname, useRouter } from "@/lib/navigation";
 import { useTranslations } from "@/i18n/compat/client";
 
@@ -22,6 +23,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const sessionExpired = useAuthStore((state) => state.sessionExpired);
   const checkAuth = useAuthStore((state) => state.checkAuth);
   const loadResumes = useResumeStore((state) => state.loadResumes);
+  const loadOfficialAI = useAIConfigStore((state) => state.loadOfficialAI);
 
   useEffect(() => {
     if (status === "idle") {
@@ -47,8 +49,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status === "authenticated" && user?.id) {
       void loadResumes(user.id);
+      void loadOfficialAI();
     }
-  }, [status, user?.id, loadResumes]);
+  }, [status, user?.id, loadResumes, loadOfficialAI]);
 
   if (status === "idle" || status === "loading" || !user) {
     return (

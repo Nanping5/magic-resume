@@ -92,7 +92,7 @@ export function MobileWorkbench() {
                           : "bg-background text-muted-foreground border-border hover:bg-muted"
                       )}
                     >
-                      <span className="mr-1.5">👤</span>
+                      <SectionIcon icon="basic" sectionId="basic" className="mr-1.5 h-3.5 w-3.5" />
                       基本信息
                     </button>
                     
@@ -110,7 +110,7 @@ export function MobileWorkbench() {
                               : "bg-background text-muted-foreground border-border hover:bg-muted"
                           )}
                         >
-                          <span className="mr-1.5"><SectionIcon icon={section.icon} /></span>
+                          <SectionIcon icon={section.icon} sectionId={section.id} className="mr-1.5 h-3.5 w-3.5" />
                           {section.title}
                         </button>
                       ))}

@@ -27,6 +27,7 @@ RUN mkdir -p /app/data && chown -R nodeapp:nodejs /app/data
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/config ./config
 COPY --from=builder /app/server.mjs ./server.mjs
 
 USER nodeapp

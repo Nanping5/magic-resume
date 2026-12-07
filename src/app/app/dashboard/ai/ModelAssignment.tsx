@@ -7,9 +7,9 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import {
-  AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
   canModelParsePdf,
+  getModelPdfMode,
   isModelConfigured,
   modelDisplayName,
   type AISettingsData,
@@ -155,9 +155,16 @@ export function ModelAssignment({
                     {selectedModel && (
                       <span
                         aria-hidden="true"
-                        className="hidden sm:inline-flex shrink-0 items-center rounded-md bg-secondary/70 px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
+                        className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
                       >
-                        {AI_PROVIDER_DEFINITIONS[selectedModel.provider].name}
+                        {selectedModel.provider === "official"
+                          ? t("providers.official")
+                          : AI_PROVIDER_DEFINITIONS[selectedModel.provider].name}
+                        {task === "pdf" && getModelPdfMode(selectedModel) !== "none" && (
+                          <span className="text-[10px] text-primary">
+                            · {getModelPdfMode(selectedModel) === "native" ? t("pdfNativeTag") : t("pdfImageTag")}
+                          </span>
+                        )}
                       </span>
                     )}
                   </div>
@@ -188,6 +195,18 @@ export function ModelAssignment({
                         <span className="truncate">
                           {modelDisplayName(model)}
                         </span>
+                        {model.provider === "official" && (
+                          <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                            {t("official.badge")}
+                          </span>
+                        )}
+                        {task === "pdf" && getModelPdfMode(model) !== "none" && (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                            {getModelPdfMode(model) === "native"
+                              ? t("pdfNativeTag")
+                              : t("pdfImageTag")}
+                          </span>
+                        )}
                       </div>
                     </SelectItem>
                   ))}

@@ -178,7 +178,7 @@ export function SidePanel({
     const newSection = {
       id: sectionId,
       title: sectionId,
-      icon: "➕",
+      icon: "custom",
       enabled: true,
       order: menuSections.length,
     };
@@ -239,7 +239,9 @@ export function SidePanel({
                       }}
                       className="flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-accent transition-colors text-left"
                     >
-                      <span className="text-lg"><SectionIcon icon={section.icon} /></span>
+                      <span className="inline-flex items-center justify-center text-muted-foreground">
+                        <SectionIcon icon={section.icon} sectionId={section.id} />
+                      </span>
                       <span>{t(`layout.standardSections.${section.titleKey}`)}</span>
                     </button>
                   ))}

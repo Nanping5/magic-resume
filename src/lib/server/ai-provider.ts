@@ -1,6 +1,7 @@
 import {
   AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
+  OFFICIAL_AI_PROVIDER,
   isValidBaseUrl,
   type AIConnection,
   type AIProtocol,
@@ -10,6 +11,7 @@ import {
   resolveOrcaOrigins,
 } from "../../config/orcarouter";
 import { ResumeImportError } from "../resume-import-schema";
+import { resolveOfficialAIConnection } from "./official-ai";
 import { readUpstreamError } from "./upstream-error";
 
 export const asRecord = (value: unknown): Record<string, unknown> =>
@@ -109,6 +111,9 @@ function waitForRetry(delay: number, signal: AbortSignal) {
 
 export function validateAIConnection(value: unknown): AIConnection {
   const body = asRecord(value);
+  if (body.provider === OFFICIAL_AI_PROVIDER) {
+    return resolveOfficialAIConnection(textValue(body.model));
+  }
   const provider = AI_PROVIDERS.find((provider) => provider === body.provider);
   if (!provider) throw new ResumeImportError("invalidProvider");
   const preset = AI_PROVIDER_DEFINITIONS[provider];
@@ -140,6 +145,11 @@ export interface AIGenerationInput {
   system: string;
   text: string;
   images?: string[];
+  pdfFile?: {
+    data: string;
+    mimeType: "application/pdf";
+    fileName: string;
+  };
   json?: boolean;
   stream?: boolean;
   disableThinking?: boolean;
@@ -150,7 +160,7 @@ export function buildAIRequest(
   input: AIGenerationInput,
 ) {
   const { protocol, model, apiKey } = connection;
-  const { system, text, images = [], stream = false, json = false } = input;
+  const { system, text, images = [], pdfFile, stream = false, json = false } = input;
   const base = connection.baseUrl
     .replace(/\/+$/, "")
     .replace(/\/(chat\/completions|responses|messages)$/, "");
@@ -174,6 +184,9 @@ export function buildAIRequest(
             role: "user",
             parts: [
               { text },
+              ...(pdfFile
+                ? [{ inlineData: { mimeType: pdfFile.mimeType, data: pdfFile.data } }]
+                : []),
               ...images.map((image) => ({ inlineData: imageData(image) })),
             ],
           },
@@ -199,6 +212,18 @@ export function buildAIRequest(
           {
             role: "user",
             content: [
+              ...(pdfFile
+                ? [
+                    {
+                      type: "document",
+                      source: {
+                        type: "base64",
+                        media_type: pdfFile.mimeType,
+                        data: pdfFile.data,
+                      },
+                    },
+                  ]
+                : []),
               ...images.map((image) => {
                 const { mimeType, data } = imageData(image);
                 return {
@@ -228,6 +253,15 @@ export function buildAIRequest(
             role: "user",
             content: [
               { type: "input_text", text },
+              ...(pdfFile
+                ? [
+                    {
+                      type: "input_file",
+                      filename: pdfFile.fileName,
+                      file_data: `data:${pdfFile.mimeType};base64,${pdfFile.data}`,
+                    },
+                  ]
+                : []),
               ...images.map((image) => ({
                 type: "input_image",
                 image_url: image,

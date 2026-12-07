@@ -1,4 +1,4 @@
-import { Languages } from "lucide-react";
+import { Check, Languages } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,7 +33,7 @@ export default function LanguageSwitch() {
               <span className="flex items-center gap-2">
                 {localeNames[loc]}
                 {locale === loc && (
-                  <span className="text-xs text-muted-foreground">✓</span>
+                  <Check className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
               </span>
             </DropdownMenuItem>

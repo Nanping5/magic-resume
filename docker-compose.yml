@@ -13,6 +13,15 @@ services:
       - JWT_SECRET=${JWT_SECRET:-change-this-to-a-long-random-secret-at-least-32-chars}
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - OFFICIAL_AI_ENABLED=${OFFICIAL_AI_ENABLED:-false}
+      - OFFICIAL_AI_UPSTREAM_PROVIDER=${OFFICIAL_AI_UPSTREAM_PROVIDER:-openai}
+      - OFFICIAL_AI_PROTOCOL=${OFFICIAL_AI_PROTOCOL:-chat-completions}
+      - OFFICIAL_AI_BASE_URL=${OFFICIAL_AI_BASE_URL:-https://api.openai.com/v1}
+      - OFFICIAL_AI_API_KEY=${OFFICIAL_AI_API_KEY:-}
+      - OFFICIAL_AI_TEXT_MODEL=${OFFICIAL_AI_TEXT_MODEL:-}
+      - OFFICIAL_AI_PDF_MODEL=${OFFICIAL_AI_PDF_MODEL:-}
+      - OFFICIAL_AI_PDF_MODE=${OFFICIAL_AI_PDF_MODE:-image}
     volumes:
       - ./data:/app/data
+      - ./config:/app/config:ro
     restart: always

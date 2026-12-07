@@ -97,8 +97,10 @@ function RootComponent() {
           <link rel="stylesheet" href={tiptapCss} />
           <link rel="stylesheet" href={sonnerCss} />
         </>}
-        <link rel="icon" href="/favicon.ico?v=2" />
-        <link rel="icon" href="/icon.png" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+        <link rel="icon" type="image/png" sizes="512x512" href="/icon.png?v=3" />
+        <link rel="shortcut icon" href="/favicon.ico?v=3" />
+        <link rel="apple-touch-icon" href="/icon.png?v=3" />
       </head>
       <body>
         <NextIntlClientProvider

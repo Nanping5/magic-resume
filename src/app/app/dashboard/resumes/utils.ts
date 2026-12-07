@@ -98,7 +98,7 @@ export const createResumeFromAIResult = (result: any, fileName: string, locale =
       id: generateUUID(), title: toString(item?.title), subtitle: toString(item?.subtitle),
       dateRange: toString(item?.dateRange), description: toListHtml(item?.description), visible: true,
     }));
-    return { id: sectionId, title: toString(section?.title) || (locale === "en" ? "Additional information" : "其他信息"), icon: "FileText", enabled: true, order: 0 };
+    return { id: sectionId, title: toString(section?.title) || (locale === "en" ? "Additional information" : "其他信息"), icon: "custom", enabled: true, order: 0 };
   });
 
   return {
@@ -173,7 +173,7 @@ export const createResumeFromAIResult = (result: any, fileName: string, locale =
     menuSections: [
       ...defaults.menuSections,
       ...(publications.length ? [{ id: "publications", title: locale === "en" ? "Publications" : "论文发表", icon: "publications", enabled: true, order: 0 }] : []),
-      ...(selfEvaluationContent ? [{ id: "selfEvaluation", title: locale === "en" ? "Self Evaluation" : "自我评价", icon: "User", enabled: true, order: 0 }] : []),
+      ...(selfEvaluationContent ? [{ id: "selfEvaluation", title: locale === "en" ? "Self Evaluation" : "自我评价", icon: "selfEvaluation", enabled: true, order: 0 }] : []),
       ...customSections,
     ].map((section, order) => ({ ...section, order })),
     customData,

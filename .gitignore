@@ -55,3 +55,6 @@ src/routeTree.gen.ts
 *.db
 *.db-shm
 *.db-wal
+
+# Local official AI secret config override
+config/official-ai.local.json

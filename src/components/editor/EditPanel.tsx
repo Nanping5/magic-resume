@@ -156,10 +156,12 @@ export function EditPanel() {
             "bg-card border-border"
           )}
         >
-          <div className="flex items-center gap-2">
-            <span className="text-lg">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
               <SectionIcon
                 icon={menuSections?.find((s) => s.id === activeSection)?.icon}
+                sectionId={activeSection}
+                className="h-4 w-4"
               />
             </span>
 

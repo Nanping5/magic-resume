@@ -9,6 +9,10 @@ export async function requestPdfImport(connection: PdfImportConnection, images: 
   return requestResumeImport(connection, { images, test }, signal);
 }
 
+export async function requestNativePdfImport(connection: PdfImportConnection, pdfData: string, fileName: string, signal?: AbortSignal) {
+  return requestResumeImport(connection, { format: "pdf", pdfData, fileName }, signal);
+}
+
 export async function requestMarkdownImport(connection: PdfImportConnection, markdown: string, signal?: AbortSignal) {
   return requestResumeImport(connection, { format: "markdown", markdown: validateMarkdownInput(markdown) }, signal);
 }

@@ -4,6 +4,7 @@ import doubaoIcon from "@lobehub/icons-static-svg/icons/doubao-color.svg?url";
 import geminiIcon from "@lobehub/icons-static-svg/icons/gemini-color.svg?url";
 import openaiIcon from "@lobehub/icons-static-svg/icons/openai.svg?url";
 import qwenIcon from "@lobehub/icons-static-svg/icons/qwen-color.svg?url";
+import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AIProvider } from "@/config/ai-models";
 import OrcaRouterLogo from "@/components/ai/icon/IconOrcaRouter";
@@ -20,9 +21,13 @@ const PROVIDER_THEMES: Record<
   {
     icon?: string;
     monochrome?: boolean;
-    vector?: boolean;
+    vector?: "orca" | "official";
   }
 > = {
+  official: {
+    vector: "official",
+    monochrome: true,
+  },
   openai: {
     icon: openaiIcon,
     monochrome: true,
@@ -44,7 +49,7 @@ const PROVIDER_THEMES: Record<
     monochrome: true,
   },
   orcarouter: {
-    vector: true,
+    vector: "orca",
     monochrome: true,
   },
 };
@@ -81,7 +86,14 @@ export function ProviderMark({
         className,
       )}
     >
-      {theme.vector ? (
+      {theme.vector === "official" ? (
+        <Sparkles
+          className={cn(
+            "text-primary",
+            iconSizeClass,
+          )}
+        />
+      ) : theme.vector === "orca" ? (
         <OrcaRouterLogo
           size={{ xs: 12, sm: 14, md: 16, lg: 20 }[resolvedSize]}
           className={cn(

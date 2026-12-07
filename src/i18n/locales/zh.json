@@ -498,6 +498,7 @@
           "deleteTitle": "删除“{name}”？",
           "deleteDescription": "会移除该模型的本地配置。如果有功能正在使用它，需要重新选择模型。已创建的简历不受影响。",
           "providers": {
+            "official": "官方免费 AI",
             "openai": "OpenAI / 兼容服务",
             "qwen": "千问 Qwen",
             "doubao": "豆包",
@@ -505,6 +506,31 @@
             "gemini": "Gemini",
             "anthropic": "Claude",
             "orcarouter": "OrcaRouter"
+          },
+          "pdfNativeTag": "PDF 原生",
+          "pdfImageTag": "PDF 图像解析",
+          "official": {
+            "badge": "免费",
+            "ready": "服务端已启用",
+            "managedHint": "由服务端统一托管并提供免费额度，无需配置 API Key，密钥不会暴露给浏览器。您仍可随时切换为自己的 API 服务。",
+            "setAsText": "用于文字助手",
+            "setAsPdf": "用于 PDF 导入"
+          },
+          "customModelAdd": {
+            "title": "手动添加自定义模型",
+            "placeholder": "输入模型 ID（如 gpt-4o、qwen2.5-vl-72b-instruct、deepseek-r1）",
+            "button": "添加并识别能力",
+            "detecting": "正在识别能力…",
+            "needKey": "请先填写 API Key 后再添加自定义模型",
+            "needModel": "请输入模型 ID",
+            "exists": "该模型已在列表中",
+            "addedNative": "已添加 {model}（自动识别：支持 PDF 原生解析）",
+            "addedImage": "已添加 {model}（自动识别：支持 PDF 图像解析）",
+            "addedTextOnly": "已添加 {model}（自动识别：仅支持文本）",
+            "sourceCatalog": "能力来源：公开模型目录",
+            "sourceProvider": "能力来源：服务商声明",
+            "sourceHeuristic": "能力来源：模型名称匹配",
+            "sourceUnknown": "能力来源：未知模型，默认纯文本"
           },
           "protocols": {
             "chat-completions": "Chat Completions",

@@ -497,6 +497,7 @@
           "deleteTitle": "Delete “{name}”?",
           "deleteDescription": "This removes the local model configuration. Features using it will need another model. Existing resumes are unaffected.",
           "providers": {
+            "official": "Official Free AI",
             "openai": "OpenAI / compatible",
             "qwen": "Qwen",
             "doubao": "Doubao",
@@ -504,6 +505,31 @@
             "gemini": "Gemini",
             "anthropic": "Claude",
             "orcarouter": "OrcaRouter"
+          },
+          "pdfNativeTag": "PDF Native",
+          "pdfImageTag": "PDF Vision",
+          "official": {
+            "badge": "Free",
+            "ready": "Enabled by server",
+            "managedHint": "Managed and provided for free by the server—no API key required and no secrets are exposed to the browser. You can still configure and switch to your own API at any time.",
+            "setAsText": "Use for Text",
+            "setAsPdf": "Use for PDF"
+          },
+          "customModelAdd": {
+            "title": "Add Custom Model Manually",
+            "placeholder": "Enter model ID (e.g. gpt-4o, qwen2.5-vl-72b-instruct, deepseek-r1)",
+            "button": "Add & Detect",
+            "detecting": "Detecting capabilities…",
+            "needKey": "Enter an API key before adding a custom model",
+            "needModel": "Please enter a model ID",
+            "exists": "This model is already added",
+            "addedNative": "Added {model} (Detected: Native PDF support)",
+            "addedImage": "Added {model} (Detected: Vision/Image PDF support)",
+            "addedTextOnly": "Added {model} (Detected: Text-only)",
+            "sourceCatalog": "Source: Public model catalog",
+            "sourceProvider": "Source: Provider metadata",
+            "sourceHeuristic": "Source: Model name matching",
+            "sourceUnknown": "Source: Unknown model (safe text-only default)"
           },
           "protocols": {
             "chat-completions": "Chat Completions",

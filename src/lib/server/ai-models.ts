@@ -2,7 +2,13 @@ import {
   AI_PROVIDER_DEFINITIONS,
   AI_PROVIDERS,
   isValidBaseUrl,
+  type ModelCapabilitySource,
+  type PdfSupportMode,
 } from "../../config/ai-models";
+import {
+  resolveModelCapability,
+  type ProviderCapabilityHint,
+} from "./model-capabilities";
 import {
   matchesOrcaCapability,
   orcaEnvironmentFromProcess,
@@ -26,6 +32,12 @@ export interface FetchedModel {
   contextLength?: number;
   /** Whether the catalog declares non-text input for this model. */
   supportsImages?: boolean;
+  /** Resolved PDF parsing capability for custom models. */
+  supportsPdf?: boolean;
+  pdfMode?: PdfSupportMode;
+  capabilitySource?: ModelCapabilitySource;
+  /** Internal metadata extracted from upstream /models payloads (stripped before responding). */
+  _hint?: ProviderCapabilityHint;
 }
 
 const MAX_PAGES = 10;
@@ -136,9 +148,42 @@ async function fetchOpenAICompatibleModels(
       .map((item) => {
         const id = modelText(item.id, MAX_MODEL_ID_LENGTH);
         const owner = modelText(item.owned_by, MAX_DESCRIPTION_LENGTH);
+        const arch = asRecord(item.architecture);
+        const rawModalities = Array.isArray(arch.input_modalities)
+          ? arch.input_modalities
+          : Array.isArray(item.input_modalities)
+            ? item.input_modalities
+            : [];
+        const inputModalities = rawModalities
+          .filter((entry): entry is string => typeof entry === "string")
+          .map((entry) => entry.toLowerCase());
+        const capabilities = asRecord(item.capabilities);
+        const supportsImages =
+          typeof capabilities.vision === "boolean"
+            ? capabilities.vision
+            : typeof capabilities.image_input === "boolean"
+              ? capabilities.image_input
+              : undefined;
+        const supportsFiles =
+          typeof capabilities.pdf === "boolean"
+            ? capabilities.pdf
+            : typeof capabilities.document === "boolean"
+              ? capabilities.document
+              : undefined;
+        const _hint: ProviderCapabilityHint | undefined =
+          inputModalities.length > 0 ||
+          supportsImages !== undefined ||
+          supportsFiles !== undefined
+            ? {
+                inputModalities: inputModalities.length ? inputModalities : undefined,
+                supportsImages,
+                supportsFiles,
+              }
+            : undefined;
         return {
           id,
           description: owner || undefined,
+          _hint,
         };
       })
       .filter((item) => item.id),
@@ -352,6 +397,45 @@ export async function handleModelsRequest(
         signal,
         providerFetch,
       );
+    }
+    if (provider !== "orcarouter") {
+      if (body.includeCapabilities === true) {
+        const allowLiveCatalog = fetcher === fetch;
+        const prevDisabled = process.env.MODEL_CAPABILITY_CATALOG_DISABLED;
+        if (!allowLiveCatalog) {
+          process.env.MODEL_CAPABILITY_CATALOG_DISABLED = "true";
+        }
+        try {
+          models = await Promise.all(
+            models.map(async (item) => {
+              const { _hint, ...rest } = item;
+              const resolved = await resolveModelCapability({
+                provider,
+                protocol: preset.protocol,
+                model: item.id,
+                providerHint: _hint,
+              });
+              return {
+                ...rest,
+                supportsImages: resolved.supportsImages,
+                supportsPdf: resolved.supportsPdf,
+                pdfMode: resolved.pdfMode,
+                capabilitySource: resolved.source,
+              };
+            }),
+          );
+        } finally {
+          if (!allowLiveCatalog) {
+            if (prevDisabled === undefined) {
+              delete process.env.MODEL_CAPABILITY_CATALOG_DISABLED;
+            } else {
+              process.env.MODEL_CAPABILITY_CATALOG_DISABLED = prevDisabled;
+            }
+          }
+        }
+      } else {
+        models = models.map(({ _hint: _, ...rest }) => rest);
+      }
     }
     return Response.json({ models });
   } catch (error) {

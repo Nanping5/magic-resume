@@ -5,7 +5,9 @@ import {
   ChevronDown,
   ExternalLink,
   Loader2,
+  Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Wifi,
   Info,
@@ -31,12 +33,16 @@ import {
   AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
   BUILTIN_AI_MODELS,
+  OFFICIAL_AI_PROVIDER,
   createBuiltinModelProfile,
+  getModelPdfMode,
   isModelConfigured,
   modelSupportsPdf,
   type AIModelProfile,
   type AIProvider,
   type BuiltinAIModel,
+  type ModelCapabilitySource,
+  type PdfSupportMode,
 } from "@/config/ai-models";
 import { useOrcaConnectSession } from "@/hooks/useOrcaConnect";
 import { ProviderKeyInput } from "./ProviderKeyInput";
@@ -57,6 +63,9 @@ interface FetchedModel {
   description?: string;
   contextLength?: number;
   supportsImages?: boolean;
+  supportsPdf?: boolean;
+  pdfMode?: PdfSupportMode;
+  capabilitySource?: ModelCapabilitySource;
 }
 
 interface ModelCardProps {
@@ -64,7 +73,32 @@ interface ModelCardProps {
   profile: AIModelProfile;
   textModelId: string | null;
   pdfModelId: string | null;
+  onAssign?: (task: "text" | "pdf", id: string) => void;
   onDelete?: () => void;
+  subtitle?: string;
+}
+
+function PdfCapabilityBadge({
+  mode,
+  t,
+}: {
+  mode: PdfSupportMode;
+  t: (key: string) => string;
+}) {
+  if (mode === "none") return null;
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        "px-2 py-0 text-[10px] font-medium",
+        mode === "native"
+          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+          : "text-primary",
+      )}
+    >
+      {mode === "native" ? t("pdfNativeTag") : t("pdfImageTag")}
+    </Badge>
+  );
 }
 
 function ModelCard({
@@ -72,7 +106,9 @@ function ModelCard({
   profile,
   textModelId,
   pdfModelId,
+  onAssign,
   onDelete,
+  subtitle,
 }: ModelCardProps) {
   const t = useTranslations("dashboard.settings.ai.workspace");
   const tError = useTranslations("dashboard.settings.ai.workspace.connectionErrors");
@@ -80,6 +116,7 @@ function ModelCard({
   const test = useModelTest(profile);
   const assignedToText = profile.id === textModelId && !profile.needsReauth;
   const assignedToPdf = profile.id === pdfModelId && !profile.needsReauth;
+  const pdfMode = getModelPdfMode(profile);
 
   const message = (() => {
     if (test.state.status === "idle") return null;
@@ -91,6 +128,16 @@ function ModelCard({
     return test.state.error instanceof ResumeImportError
       ? tError(test.state.error.code as never)
       : t("connectionFailed");
+  })();
+
+  const sourceHint = (() => {
+    if (subtitle) return subtitle;
+    if (model.descriptionKey) return t(model.descriptionKey);
+    if (profile.capabilitySource === "public-catalog") return t("customModelAdd.sourceCatalog");
+    if (profile.capabilitySource === "provider-catalog") return t("customModelAdd.sourceProvider");
+    if (profile.capabilitySource === "heuristic") return t("customModelAdd.sourceHeuristic");
+    if (profile.capabilitySource === "unknown") return t("customModelAdd.sourceUnknown");
+    return "";
   })();
 
   return (
@@ -115,9 +162,9 @@ function ModelCard({
                 </Badge>
               )}
             </div>
-            {model.descriptionKey && (
+            {sourceHint && (
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                {t(model.descriptionKey)}
+                {sourceHint}
               </p>
             )}
           </div>
@@ -125,14 +172,7 @@ function ModelCard({
             <Badge variant="secondary" className="px-2 py-0 text-[10px] font-normal">
               {t("textTag")}
             </Badge>
-            {model.supportsPdf && (
-              <Badge
-                variant="outline"
-                className="px-2 py-0 text-[10px] font-medium text-primary"
-              >
-                PDF
-              </Badge>
-            )}
+            <PdfCapabilityBadge mode={pdfMode} t={t} />
           </div>
         </div>
 
@@ -155,6 +195,28 @@ function ModelCard({
               )}
               <span>{t("detectConnection")}</span>
             </Button>
+            {onAssign && !assignedToText && isModelConfigured(profile) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => onAssign("text", profile.id)}
+                className="h-8 rounded-lg px-2.5 text-xs font-medium text-muted-foreground shadow-none hover:text-foreground"
+              >
+                {t("official.setAsText")}
+              </Button>
+            )}
+            {onAssign && !assignedToPdf && pdfMode !== "none" && isModelConfigured(profile) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => onAssign("pdf", profile.id)}
+                className="h-8 rounded-lg px-2.5 text-xs font-medium text-muted-foreground shadow-none hover:text-foreground"
+              >
+                {t("official.setAsPdf")}
+              </Button>
+            )}
             {onDelete && (
               <Button
                 type="button"
@@ -235,17 +297,60 @@ export default function AISettingsPage() {
   const models = useAIConfigStore((state) => state.models);
   const textModelId = useAIConfigStore((state) => state.textModelId);
   const pdfModelId = useAIConfigStore((state) => state.pdfModelId);
+  const officialAI = useAIConfigStore((state) => state.officialAI);
+  const officialAILoaded = useAIConfigStore((state) => state.officialAILoaded);
+  const loadOfficialAI = useAIConfigStore((state) => state.loadOfficialAI);
   const saveModel = useAIConfigStore((state) => state.saveModel);
   const assignModel = useAIConfigStore((state) => state.assignModel);
   const deleteModel = useAIConfigStore((state) => state.deleteModel);
 
+  useEffect(() => {
+    void loadOfficialAI();
+  }, [loadOfficialAI]);
+
+  const visibleProviders: AIProvider[] = officialAI.enabled
+    ? [OFFICIAL_AI_PROVIDER, ...AI_PROVIDERS]
+    : [...AI_PROVIDERS];
+
   const [provider, setProvider] = useState<AIProvider>(() => {
-    if (requestedProvider) return requestedProvider;
+    if (requestedProvider && (requestedProvider !== OFFICIAL_AI_PROVIDER || officialAI.enabled)) {
+      return requestedProvider;
+    }
     const selected = models.find((model) => model.id === textModelId);
-    return selected?.provider ?? models[0]?.provider ?? "orcarouter";
+    if (selected?.provider && (selected.provider !== OFFICIAL_AI_PROVIDER || officialAI.enabled)) {
+      return selected.provider;
+    }
+    if (officialAI.enabled) return OFFICIAL_AI_PROVIDER;
+    return models[0]?.provider ?? "orcarouter";
   });
+
+  const hasAutoSelectedOfficial = useRef(false);
+  useEffect(() => {
+    if (!officialAILoaded) return;
+    if (!officialAI.enabled && provider === OFFICIAL_AI_PROVIDER) {
+      setProvider(AI_PROVIDERS[0]);
+      return;
+    }
+    if (
+      officialAI.enabled &&
+      !requestedProvider &&
+      !hasAutoSelectedOfficial.current
+    ) {
+      const selected = models.find((model) => model.id === textModelId);
+      const hasUserConfiguredKey = models.some(
+        (m) => m.provider !== OFFICIAL_AI_PROVIDER && m.apiKey.trim(),
+      );
+      if (selected?.provider === OFFICIAL_AI_PROVIDER || !hasUserConfiguredKey) {
+        setProvider(OFFICIAL_AI_PROVIDER);
+      }
+      hasAutoSelectedOfficial.current = true;
+    }
+  }, [officialAILoaded, officialAI.enabled, provider, requestedProvider, models, textModelId]);
+
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [fetchingOtherModels, setFetchingOtherModels] = useState(false);
+  const [customModelInput, setCustomModelInput] = useState("");
+  const [addingCustomModel, setAddingCustomModel] = useState(false);
   const orca = useOrcaModels(provider === "orcarouter");
   const orcaConnect = useOrcaConnectSession();
   useEffect(() => {
@@ -282,6 +387,7 @@ export default function AISettingsPage() {
     apiKey: string,
     baseUrl = getProviderBaseUrl(item),
   ) => {
+    if (item === OFFICIAL_AI_PROVIDER) return;
     const catalog = BUILTIN_AI_MODELS[item];
     const providerModels = models.filter((model) => model.provider === item);
 
@@ -299,6 +405,8 @@ export default function AISettingsPage() {
               protocol:
                 model.protocol ?? AI_PROVIDER_DEFINITIONS[item].protocol,
               supportsPdf: model.supportsPdf,
+              pdfMode: model.pdfMode,
+              capabilitySource: "builtin",
             }
           : { ...createBuiltinModelProfile(item, model, apiKey), baseUrl },
       );
@@ -335,8 +443,10 @@ export default function AISettingsPage() {
 
   const providerKey = getProviderKey(provider);
   const providerDefinition = AI_PROVIDER_DEFINITIONS[provider];
-  const providerBaseUrl = provider === "orcarouter"
-    ? providerDefinition.baseUrl : getProviderBaseUrl(provider);
+  const providerBaseUrl =
+    provider === "orcarouter" || provider === OFFICIAL_AI_PROVIDER
+      ? providerDefinition.baseUrl
+      : getProviderBaseUrl(provider);
 
   useEffect(() => {
     modelFetchRevision.current += 1;
@@ -345,6 +455,7 @@ export default function AISettingsPage() {
     setFetchedModels([]);
     setModelListOpen(false);
     setFetchingOtherModels(false);
+    setCustomModelInput("");
 
     return () => {
       modelFetchRevision.current += 1;
@@ -365,14 +476,20 @@ export default function AISettingsPage() {
     },
   }));
 
+  const officialProfiles = models.filter(
+    (profile) => profile.provider === OFFICIAL_AI_PROVIDER,
+  );
+
   const customProfiles = models.filter(
     (profile) =>
       profile.provider === provider &&
+      profile.provider !== OFFICIAL_AI_PROVIDER &&
       !BUILTIN_AI_MODELS[provider].some((model) => model.id === profile.model) &&
       !!profile.model.trim(),
   );
 
   const fetchProviderModels = async () => {
+    if (provider === OFFICIAL_AI_PROVIDER) return;
     if (provider === "orcarouter") return orca.refresh();
     if (!providerKey.trim()) {
       toast.error(t("fetchModels.noKey"));
@@ -398,6 +515,7 @@ export default function AISettingsPage() {
           provider: requestProvider,
           apiKey: requestKey,
           baseUrl: requestBaseUrl,
+          includeCapabilities: true,
         }),
         signal: controller.signal,
       });
@@ -433,7 +551,72 @@ export default function AISettingsPage() {
     }
   };
 
-  const addCustomModel = (modelId: string) => {
+  const announceCustomModelAdded = (modelId: string, pdfMode: PdfSupportMode) => {
+    if (pdfMode === "native") {
+      toast.success(t("customModelAdd.addedNative", { model: modelId }));
+    } else if (pdfMode === "image") {
+      toast.success(t("customModelAdd.addedImage", { model: modelId }));
+    } else {
+      toast.success(t("customModelAdd.addedTextOnly", { model: modelId }));
+    }
+  };
+
+  const addCustomModel = async (item: FetchedModel | string) => {
+    if (provider === OFFICIAL_AI_PROVIDER) return;
+    const modelId = (typeof item === "string" ? item : item.id).trim();
+    if (!modelId) {
+      toast.error(t("customModelAdd.needModel"));
+      return;
+    }
+
+    const alreadyExists =
+      BUILTIN_AI_MODELS[provider].some((m) => m.id === modelId) ||
+      models.some((p) => p.provider === provider && p.model === modelId);
+    if (alreadyExists) {
+      toast.info(t("customModelAdd.exists"));
+      return;
+    }
+
+    const protocol = AI_PROVIDER_DEFINITIONS[provider].protocol;
+    let supportsPdf: boolean;
+    let pdfMode: PdfSupportMode;
+    let capabilitySource: ModelCapabilitySource;
+
+    if (typeof item !== "string" && item.pdfMode && item.capabilitySource) {
+      pdfMode = item.pdfMode;
+      supportsPdf = pdfMode !== "none";
+      capabilitySource = item.capabilitySource;
+    } else {
+      setAddingCustomModel(true);
+      try {
+        const response = await fetch("/api/model-capabilities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider, protocol, model: modelId }),
+        });
+        if (response.ok) {
+          const data = (await response.json()) as {
+            supportsPdf: boolean;
+            pdfMode: PdfSupportMode;
+            source: ModelCapabilitySource;
+          };
+          pdfMode = data.pdfMode;
+          supportsPdf = data.supportsPdf;
+          capabilitySource = data.source;
+        } else {
+          supportsPdf = modelSupportsPdf(provider, modelId);
+          pdfMode = supportsPdf ? "image" : "none";
+          capabilitySource = supportsPdf ? "heuristic" : "unknown";
+        }
+      } catch {
+        supportsPdf = modelSupportsPdf(provider, modelId);
+        pdfMode = supportsPdf ? "image" : "none";
+        capabilitySource = supportsPdf ? "heuristic" : "unknown";
+      } finally {
+        setAddingCustomModel(false);
+      }
+    }
+
     saveModel({
       id: `custom:${provider}:${modelId}`,
       provider,
@@ -441,14 +624,26 @@ export default function AISettingsPage() {
       apiKey: providerKey,
       model: modelId,
       baseUrl: providerBaseUrl,
-      protocol: AI_PROVIDER_DEFINITIONS[provider].protocol,
-      supportsPdf: modelSupportsPdf(provider, modelId),
+      protocol,
+      supportsPdf,
+      pdfMode,
+      capabilitySource,
     });
-    toast.success(t("fetchModels.added"));
+    setCustomModelInput("");
+    announceCustomModelAdded(modelId, pdfMode);
   };
 
-  const configuredCount = AI_PROVIDERS.filter((item) =>
-    getProviderKey(item).trim(),
+  const handleManualAddCustomModel = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!providerKey.trim()) {
+      toast.error(t("customModelAdd.needKey"));
+      return;
+    }
+    await addCustomModel(customModelInput);
+  };
+
+  const configuredCount = visibleProviders.filter((item) =>
+    item === OFFICIAL_AI_PROVIDER ? officialAI.enabled : Boolean(getProviderKey(item).trim()),
   ).length;
 
   return (
@@ -459,13 +654,18 @@ export default function AISettingsPage() {
             {t("title")}
           </h1>
           <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-white/60 px-3 py-1.5 text-xs text-muted-foreground dark:bg-secondary/50">
-            <span className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              configuredCount > 0 ? "bg-emerald-500" : "bg-muted-foreground/40",
-            )} />
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                configuredCount > 0 ? "bg-emerald-500" : "bg-muted-foreground/40",
+              )}
+            />
             <span>
               {configuredCount > 0
-                ? t("configuredProviders", { count: configuredCount, total: AI_PROVIDERS.length })
+                ? t("configuredProviders", {
+                    count: configuredCount,
+                    total: visibleProviders.length,
+                  })
                 : t("noConfiguredProviders")}
             </span>
           </div>
@@ -489,292 +689,445 @@ export default function AISettingsPage() {
           {/* Left Sidebar: Providers Navigation */}
           <aside className="min-w-0 border-b border-border/60 bg-background/80 p-3 md:border-b-0 md:border-r md:p-4">
             <div className="flex gap-1 overflow-x-auto md:block md:space-y-1">
-              {AI_PROVIDERS.map((item) => {
-                  const configured = !!getProviderKey(item).trim();
-                  const active = item === provider;
+              {visibleProviders.map((item) => {
+                const isOfficial = item === OFFICIAL_AI_PROVIDER;
+                const configured = isOfficial
+                  ? officialAI.enabled
+                  : !!getProviderKey(item).trim();
+                const active = item === provider;
 
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setProvider(item);
-                        setFetchedModels([]);
-                        setModelListOpen(false);
-                      }}
-                      className={cn(
-                        "group relative flex w-48 shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.985] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2 md:w-full",
-                        active
-                          ? "border border-border/70 bg-white text-foreground shadow-[0_1px_2px_rgba(28,28,24,0.04),0_3px_8px_rgba(28,28,24,0.035)] dark:bg-secondary"
-                          : "border border-transparent text-foreground/75 hover:bg-secondary/50 hover:text-foreground",
-                      )}
-                    >
-                      <ProviderMark provider={item} compact />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between">
-                          <span className={cn("truncate text-sm", active ? "font-semibold" : "font-medium")}>
-                            {t(`providers.${item}`)}
-                          </span>
-                          {active && (
-                            <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setProvider(item);
+                      setFetchedModels([]);
+                      setModelListOpen(false);
+                    }}
+                    className={cn(
+                      "group relative flex w-48 shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.985] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2 md:w-full",
+                      active
+                        ? "border border-border/70 bg-white text-foreground shadow-[0_1px_2px_rgba(28,28,24,0.04),0_3px_8px_rgba(28,28,24,0.035)] dark:bg-secondary"
+                        : "border border-transparent text-foreground/75 hover:bg-secondary/50 hover:text-foreground",
+                    )}
+                  >
+                    <ProviderMark provider={item} compact />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={cn(
+                            "truncate text-sm",
+                            active ? "font-semibold" : "font-medium",
                           )}
+                        >
+                          {t(`providers.${item}`)}
                         </span>
-                        <span className="mt-0.5 flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "h-1.5 w-1.5 rounded-full transition-all",
-                              configured
-                                ? "bg-emerald-500"
-                                : "bg-muted-foreground/30",
-                            )}
-                          />
-                          <span className="text-[11px] text-muted-foreground">
-                            {configured ? t("configured") : t("incomplete")}
+                        {isOfficial ? (
+                          <span className="shrink-0 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                            {t("official.badge")}
                           </span>
+                        ) : active ? (
+                          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                        ) : null}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full transition-all",
+                            configured
+                              ? "bg-emerald-500"
+                              : "bg-muted-foreground/30",
+                          )}
+                        />
+                        <span className="text-[11px] text-muted-foreground">
+                          {isOfficial
+                            ? t("official.ready")
+                            : configured
+                              ? t("configured")
+                              : t("incomplete")}
                         </span>
                       </span>
-                    </button>
-                  );
-                })}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </aside>
 
           {/* Right Workspace */}
           <div className="min-w-0 p-6 sm:p-8">
             {/* Header of Active Provider */}
-            <div data-testid="provider-header" className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-6">
+            <div
+              data-testid="provider-header"
+              className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-6"
+            >
               <div className="flex items-center gap-3.5">
                 <ProviderMark provider={provider} />
-                <h2 className="font-sans text-xl font-semibold tracking-tight text-foreground">
-                  {t(`providers.${provider}`)}
-                </h2>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={providerDefinition.keyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-white/70 px-3 text-xs font-medium text-foreground/80 transition-colors hover:border-foreground/20 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-secondary/50"
-                >
-                  <span>{t("getKey")}</span>
-                  <ExternalLink aria-hidden="true" className="h-3 w-3" />
-                </a>
-                {provider === "orcarouter" && (
-                  <OrcaConnectButton profile={orca.credential} connect={orcaConnect} />
-                )}
-              </div>
-            </div>
-
-            {/* API Key Input Section */}
-            <div className="mt-6 space-y-3">
-              {provider === "orcarouter" ? (
-                <OrcaAuthPanel
-                  profile={orca.credential}
-                  onKeyChange={orca.setApiKey}
-                  connect={orcaConnect}
-                  onClearKey={orca.clearCredential}
-                />
-              ) : (
-                <ProviderKeyInput
-                  key={provider}
-                  id="provider-key"
-                  value={providerKey}
-                  onChange={(value) => syncProviderModels(provider, value)}
-                />
-              )}
-
-              {/* OpenAI Compatible Service Endpoint */}
-              {provider === "openai" && (
-                <details className="group rounded-lg border border-border/60 bg-background/50 p-3.5">
-                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-2 list-none">
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span>
-                      {providerBaseUrl === providerDefinition.baseUrl
-                        ? t("compatibleService")
-                        : t("customEndpointActive")}
-                    </span>
-                    <ChevronDown className="ml-auto h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" />
-                  </summary>
-                  <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
-                    <Label htmlFor="provider-endpoint" className="text-xs text-foreground">
-                      {t("apiEndpoint")}
-                    </Label>
-                    <Input
-                      id="provider-endpoint"
-                      value={providerBaseUrl}
-                      onChange={(event) =>
-                        syncProviderModels(
-                          provider,
-                          providerKey,
-                          event.target.value,
-                        )
-                      }
-                      placeholder="https://api.openai.com/v1"
-                      className="h-10 rounded-lg border-border/80 bg-background/70 font-mono text-xs shadow-[inset_0_1px_2px_rgba(28,28,24,0.03)] transition-[background-color,border-color,box-shadow] duration-150 hover:border-foreground/25 focus-visible:border-foreground/30 focus-visible:bg-background focus-visible:ring-2 focus-visible:ring-foreground/10 focus-visible:ring-offset-0 motion-reduce:transition-none"
-                    />
-                  </div>
-                </details>
-              )}
-            </div>
-
-            {/* Built-in Models Grid */}
-            <div className="mt-8" data-testid="orca-model-grid">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-sans text-sm font-semibold tracking-tight text-foreground">
-                    {t("availableModels")}
-                  </h3>
-                  <span
-                    data-testid="orca-model-count"
-                    className="rounded-md bg-secondary/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
-                  >
-                    {provider === "orcarouter" && orca.status !== "ready"
-                      ? t(`orca.catalogStatus.${orca.status}`)
-                      : t("modelCount", {
-                          count: provider === "orcarouter"
-                            ? orca.catalogCount : providerProfiles.length + customProfiles.length,
-                        })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    data-testid="orca-refresh-models"
-                    onClick={fetchProviderModels}
-                    disabled={fetchingModels || (provider === "orcarouter" && (!orca.credential.apiKey.trim() || orca.credential.needsReauth))}
-                    className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {fetchingModels ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-sans text-xl font-semibold tracking-tight text-foreground">
+                      {provider === OFFICIAL_AI_PROVIDER
+                        ? officialAI.displayName || t("providers.official")
+                        : t(`providers.${provider}`)}
+                    </h2>
+                    {provider === OFFICIAL_AI_PROVIDER && (
+                      <Badge className="bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 border-emerald-500/20">
+                        {t("official.badge")}
+                      </Badge>
                     )}
-                    {t(fetchingModels ? "fetchModels.loading" : provider === "orcarouter" && orca.status === "error" ? "fetchModels.retry" : "fetchModels.button")}
-                  </button>
+                  </div>
                 </div>
               </div>
 
-              {provider === "orcarouter" && orca.status === "idle" && !orca.loading && (
-                <div className="mb-4 flex min-h-[72px] items-center gap-3 rounded-xl border border-border/70 bg-background/30 px-4 py-4 text-xs leading-5 text-muted-foreground">
-                  <Info aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <p>{t(orca.credential.apiKey.trim() ? "orca.catalogIdle" : "orca.catalogConnectHint")}</p>
-                </div>
-              )}
-
-              {provider !== "orcarouter" && fetchedModels.length > 0 && (
-                <div className="mb-4 overflow-hidden rounded-xl border border-border/70 bg-background/60">
-                  <button
-                    type="button"
-                    onClick={() => setModelListOpen(!modelListOpen)}
-                    aria-expanded={modelListOpen}
-                    className="flex w-full cursor-pointer items-center gap-2 border-b border-border/60 bg-secondary/40 px-3.5 py-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+              {provider !== OFFICIAL_AI_PROVIDER && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={providerDefinition.keyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-white/70 px-3 text-xs font-medium text-foreground/80 transition-colors hover:border-foreground/20 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-secondary/50"
                   >
-                    <ChevronDown
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
-                        modelListOpen ? "" : "-rotate-90",
-                      )}
-                    />
-                    <span>{t("fetchModels.listTitle")}</span>
-                    <span className="ml-auto font-normal text-[10px]">
-                      {fetchedModels.length}
-                    </span>
-                  </button>
-                  {modelListOpen && (
-                    <div className="max-h-72 overflow-y-auto">
-                      {fetchedModels.map((item) => {
-                        const isBuiltin = BUILTIN_AI_MODELS[provider].some(
-                          (model) => model.id === item.id,
-                        );
-                        const isAdded = models.some(
-                          (profile) =>
-                            profile.provider === provider &&
-                            profile.model === item.id,
-                        );
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex items-center justify-between gap-3 border-b border-border/40 px-3.5 py-2 last:border-b-0"
-                          >
-                            <div className="flex min-w-0 items-baseline gap-2">
-                              <span className="truncate font-mono text-xs text-foreground">
-                                {item.id}
-                              </span>
-                              {item.description && (
-                                <span className="truncate text-xs text-muted-foreground">
-                                  {item.description}
-                                </span>
-                              )}
-                            </div>
-                            {isBuiltin || isAdded ? (
-                              <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-                                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                {t("fetchModels.added")}
-                              </span>
-                            ) : (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => addCustomModel(item.id)}
-                                aria-label={t("fetchModels.addModel", {
-                                  model: item.id,
-                                })}
-                                className="h-7 rounded-lg px-2 text-xs font-medium"
-                              >
-                                {t("fetchModels.add")}
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <span>{t("getKey")}</span>
+                    <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                  </a>
+                  {provider === "orcarouter" && (
+                    <OrcaConnectButton profile={orca.credential} connect={orcaConnect} />
                   )}
                 </div>
               )}
-
-              {provider === "orcarouter" && (orca.status !== "idle" || orca.loading) && (
-                <OrcaModelSelector
-                  models={orca.options}
-                  totalCount={orca.catalogCount}
-                  status={orca.status}
-                  selectedId={orca.selectedId}
-                  onSelect={orca.selectModel}
-                  query={orca.query}
-                  onQueryChange={orca.setQuery}
-                  loading={fetchingModels}
-                />
-              )}
-
-              <div className="grid gap-4 xl:grid-cols-2">
-                {providerProfiles.map(({ model, profile }) => (
-                  <ModelCard
-                    key={model.id}
-                    model={model}
-                    profile={profile}
-                    textModelId={textModelId}
-                    pdfModelId={pdfModelId}
-                  />
-                ))}
-                {customProfiles.map((profile) => (
-                  <ModelCard
-                    key={profile.id}
-                    model={{
-                      id: profile.model,
-                      name: profile.model,
-                      descriptionKey: "",
-                      supportsPdf: profile.supportsPdf,
-                    }}
-                    profile={profile}
-                    textModelId={textModelId}
-                    pdfModelId={pdfModelId}
-                    onDelete={() => deleteModel(profile.id)}
-                  />
-                ))}
-              </div>
             </div>
+
+            {provider === OFFICIAL_AI_PROVIDER ? (
+              <div className="mt-6 space-y-6">
+                <div className="flex items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 text-sm text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/25 dark:text-emerald-200">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div className="space-y-1">
+                    {officialAI.description && (
+                      <p className="font-medium leading-relaxed">
+                        {officialAI.description}
+                      </p>
+                    )}
+                    <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80 leading-relaxed">
+                      {t("official.managedHint")}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-4 flex items-center gap-2">
+                    <h3 className="font-sans text-sm font-semibold tracking-tight text-foreground">
+                      {t("availableModels")}
+                    </h3>
+                    <span className="rounded-md bg-secondary/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                      {t("modelCount", { count: officialProfiles.length })}
+                    </span>
+                  </div>
+                  <div className="grid gap-4 xl:grid-cols-2">
+                    {officialProfiles.map((profile) => {
+                      const pub = officialAI.models.find((m) => m.id === profile.id);
+                      return (
+                        <ModelCard
+                          key={profile.id}
+                          model={{
+                            id: profile.id,
+                            name: profile.name,
+                            descriptionKey: "",
+                            supportsPdf: profile.supportsPdf,
+                            pdfMode: profile.pdfMode,
+                            recommended: pub?.recommended,
+                          }}
+                          subtitle={t("official.ready")}
+                          profile={profile}
+                          textModelId={textModelId}
+                          pdfModelId={pdfModelId}
+                          onAssign={(task, id) => {
+                            assignModel(task, id);
+                            toast.success(t("assignmentSaved"));
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* API Key Input Section */}
+                <div className="mt-6 space-y-3">
+                  {provider === "orcarouter" ? (
+                    <OrcaAuthPanel
+                      profile={orca.credential}
+                      onKeyChange={orca.setApiKey}
+                      connect={orcaConnect}
+                      onClearKey={orca.clearCredential}
+                    />
+                  ) : (
+                    <ProviderKeyInput
+                      key={provider}
+                      id="provider-key"
+                      value={providerKey}
+                      onChange={(value) => syncProviderModels(provider, value)}
+                    />
+                  )}
+
+                  {/* OpenAI Compatible Service Endpoint */}
+                  {provider === "openai" && (
+                    <details className="group rounded-lg border border-border/60 bg-background/50 p-3.5">
+                      <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-2 list-none">
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>
+                          {providerBaseUrl === providerDefinition.baseUrl
+                            ? t("compatibleService")
+                            : t("customEndpointActive")}
+                        </span>
+                        <ChevronDown className="ml-auto h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" />
+                      </summary>
+                      <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
+                        <Label htmlFor="provider-endpoint" className="text-xs text-foreground">
+                          {t("apiEndpoint")}
+                        </Label>
+                        <Input
+                          id="provider-endpoint"
+                          value={providerBaseUrl}
+                          onChange={(event) =>
+                            syncProviderModels(
+                              provider,
+                              providerKey,
+                              event.target.value,
+                            )
+                          }
+                          placeholder="https://api.openai.com/v1"
+                          className="h-10 rounded-lg border-border/80 bg-background/70 font-mono text-xs shadow-[inset_0_1px_2px_rgba(28,28,24,0.03)] transition-[background-color,border-color,box-shadow] duration-150 hover:border-foreground/25 focus-visible:border-foreground/30 focus-visible:bg-background focus-visible:ring-2 focus-visible:ring-foreground/10 focus-visible:ring-offset-0 motion-reduce:transition-none"
+                        />
+                      </div>
+                    </details>
+                  )}
+
+                  {/* Manual Custom Model Input with Auto Capability Detection */}
+                  {provider !== "orcarouter" && (
+                    <form
+                      onSubmit={handleManualAddCustomModel}
+                      className="rounded-lg border border-border/60 bg-background/40 p-3.5"
+                    >
+                      <Label
+                        htmlFor="custom-model-id"
+                        className="mb-2 block text-xs font-medium text-foreground"
+                      >
+                        {t("customModelAdd.title")}
+                      </Label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          id="custom-model-id"
+                          value={customModelInput}
+                          onChange={(e) => setCustomModelInput(e.target.value)}
+                          placeholder={t("customModelAdd.placeholder")}
+                          className="h-9 flex-1 rounded-lg border-border/80 bg-background font-mono text-xs"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant="outline"
+                          disabled={addingCustomModel || !customModelInput.trim()}
+                          className="h-9 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-medium"
+                        >
+                          {addingCustomModel ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {addingCustomModel
+                              ? t("customModelAdd.detecting")
+                              : t("customModelAdd.button")}
+                          </span>
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                {/* Built-in & Custom Models Grid */}
+                <div className="mt-8" data-testid="orca-model-grid">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-sans text-sm font-semibold tracking-tight text-foreground">
+                        {t("availableModels")}
+                      </h3>
+                      <span
+                        data-testid="orca-model-count"
+                        className="rounded-md bg-secondary/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+                      >
+                        {provider === "orcarouter" && orca.status !== "ready"
+                          ? t(`orca.catalogStatus.${orca.status}`)
+                          : t("modelCount", {
+                              count:
+                                provider === "orcarouter"
+                                  ? orca.catalogCount
+                                  : providerProfiles.length + customProfiles.length,
+                            })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        data-testid="orca-refresh-models"
+                        onClick={fetchProviderModels}
+                        disabled={
+                          fetchingModels ||
+                          (provider === "orcarouter" &&
+                            (!orca.credential.apiKey.trim() || orca.credential.needsReauth))
+                        }
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {fetchingModels ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        {t(
+                          fetchingModels
+                            ? "fetchModels.loading"
+                            : provider === "orcarouter" && orca.status === "error"
+                              ? "fetchModels.retry"
+                              : "fetchModels.button",
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {provider === "orcarouter" && orca.status === "idle" && !orca.loading && (
+                    <div className="mb-4 flex min-h-[72px] items-center gap-3 rounded-xl border border-border/70 bg-background/30 px-4 py-4 text-xs leading-5 text-muted-foreground">
+                      <Info aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      <p>
+                        {t(
+                          orca.credential.apiKey.trim()
+                            ? "orca.catalogIdle"
+                            : "orca.catalogConnectHint",
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  {provider !== "orcarouter" && fetchedModels.length > 0 && (
+                    <div className="mb-4 overflow-hidden rounded-xl border border-border/70 bg-background/60">
+                      <button
+                        type="button"
+                        onClick={() => setModelListOpen(!modelListOpen)}
+                        aria-expanded={modelListOpen}
+                        className="flex w-full cursor-pointer items-center gap-2 border-b border-border/60 bg-secondary/40 px-3.5 py-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        <ChevronDown
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+                            modelListOpen ? "" : "-rotate-90",
+                          )}
+                        />
+                        <span>{t("fetchModels.listTitle")}</span>
+                        <span className="ml-auto font-normal text-[10px]">
+                          {fetchedModels.length}
+                        </span>
+                      </button>
+                      {modelListOpen && (
+                        <div className="max-h-72 overflow-y-auto">
+                          {fetchedModels.map((item) => {
+                            const isBuiltin = BUILTIN_AI_MODELS[provider].some(
+                              (model) => model.id === item.id,
+                            );
+                            const isAdded = models.some(
+                              (profile) =>
+                                profile.provider === provider &&
+                                profile.model === item.id,
+                            );
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-3 border-b border-border/40 px-3.5 py-2 last:border-b-0"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="truncate font-mono text-xs text-foreground">
+                                    {item.id}
+                                  </span>
+                                  {item.pdfMode && item.pdfMode !== "none" && (
+                                    <PdfCapabilityBadge mode={item.pdfMode} t={t} />
+                                  )}
+                                  {item.description && (
+                                    <span className="truncate text-xs text-muted-foreground">
+                                      {item.description}
+                                    </span>
+                                  )}
+                                </div>
+                                {isBuiltin || isAdded ? (
+                                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    {t("fetchModels.added")}
+                                  </span>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => void addCustomModel(item)}
+                                    aria-label={t("fetchModels.addModel", {
+                                      model: item.id,
+                                    })}
+                                    className="h-7 rounded-lg px-2 text-xs font-medium"
+                                  >
+                                    {t("fetchModels.add")}
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {provider === "orcarouter" && (orca.status !== "idle" || orca.loading) && (
+                    <OrcaModelSelector
+                      models={orca.options}
+                      totalCount={orca.catalogCount}
+                      status={orca.status}
+                      selectedId={orca.selectedId}
+                      onSelect={orca.selectModel}
+                      query={orca.query}
+                      onQueryChange={orca.setQuery}
+                      loading={fetchingModels}
+                    />
+                  )}
+
+                  <div className="grid gap-4 xl:grid-cols-2">
+                    {providerProfiles.map(({ model, profile }) => (
+                      <ModelCard
+                        key={model.id}
+                        model={model}
+                        profile={profile}
+                        textModelId={textModelId}
+                        pdfModelId={pdfModelId}
+                      />
+                    ))}
+                    {customProfiles.map((profile) => (
+                      <ModelCard
+                        key={profile.id}
+                        model={{
+                          id: profile.model,
+                          name: profile.model,
+                          descriptionKey: "",
+                          supportsPdf: profile.supportsPdf,
+                          pdfMode: profile.pdfMode,
+                        }}
+                        profile={profile}
+                        textModelId={textModelId}
+                        pdfModelId={pdfModelId}
+                        onDelete={() => deleteModel(profile.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </section>
