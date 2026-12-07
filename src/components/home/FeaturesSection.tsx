@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  FileText,
-  SpellCheck,
+  Zap,
+  Target,
+  SlidersHorizontal,
+  CheckCheck,
   LockKeyhole,
   Files,
   type LucideIcon,
@@ -14,12 +16,21 @@ const AUTOPLAY_MS = 5200;
 
 type StoryConfig = {
   id: "ai" | "storage";
-  icons: readonly [LucideIcon, LucideIcon];
-  demos: readonly [DemoKind, DemoKind];
+  icons: readonly LucideIcon[];
+  demos: readonly DemoKind[];
 };
 
 const STORIES: readonly StoryConfig[] = [
-  { id: "ai", icons: [FileText, SpellCheck], demos: ["polish", "grammar"] },
+  {
+    id: "ai",
+    icons: [Zap, Target, SlidersHorizontal, CheckCheck],
+    demos: [
+      "assistant-optimize",
+      "assistant-jd",
+      "assistant-custom",
+      "assistant-review",
+    ],
+  },
   { id: "storage", icons: [LockKeyhole, Files], demos: ["local", "export"] },
 ];
 

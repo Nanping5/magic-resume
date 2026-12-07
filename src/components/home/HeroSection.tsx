@@ -74,8 +74,8 @@ export default function HeroSection() {
           srcSet={`${editor640} 640w, ${editor1280} 1280w, ${editor2560} 2560w`}
           sizes="(max-width: 767px) calc(100vw - 38px), (max-width: 1100px) calc(100vw - 56px), (max-width: 1360px) calc(100vw - 88px), 1272px"
           alt={t("hero.editorAlt")}
-          width={3976}
-          height={2028}
+          width={1024}
+          height={697}
           // Above the fold on desktop: lazy loading + async decoding painted an
           // empty frame first, which showed up as a flash on every refresh.
           loading="eager"

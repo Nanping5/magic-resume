@@ -1,22 +1,35 @@
 import {
   ArrowDown,
-  ArrowRight,
   Check,
   Cloud,
   FileText,
+  Layers,
   LockKeyhole,
+  Pencil,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Target,
+  X,
+  Zap,
 } from "lucide-react";
 import { useTranslations } from "@/i18n/compat/client";
 
-export type DemoKind = "polish" | "grammar" | "local" | "export";
+export type DemoKind =
+  | "assistant-optimize"
+  | "assistant-jd"
+  | "assistant-custom"
+  | "assistant-review"
+  | "local"
+  | "export";
 
 function FlowConnector({ className = "" }: { className?: string }) {
   return (
     <div className={`demo-connector ${className}`}>
       <span className="demo-flow-line" />
-      <span className="demo-flow-arrow"><ArrowDown size={15} strokeWidth={1.6} /></span>
+      <span className="demo-flow-arrow">
+        <ArrowDown size={15} strokeWidth={1.6} />
+      </span>
     </div>
   );
 }
@@ -29,7 +42,7 @@ export default function FeatureDemo({ kind }: { kind: DemoKind }) {
       <span className="feature-demo-grid" />
       <span className="feature-demo-glow" />
       <div className="feature-demo-content" key={kind}>
-        {kind === "polish" && (
+        {kind === "assistant-optimize" && (
           <>
             <div className="demo-draft">
               <span className="demo-eyebrow">{t("draft")}</span>
@@ -38,52 +51,169 @@ export default function FeatureDemo({ kind }: { kind: DemoKind }) {
             <FlowConnector />
             <div className="demo-paper demo-polished">
               <div className="demo-paper-heading">
-                <span><Sparkles size={16} />{t("polished")}</span>
-                <Check size={16} />
+                <span>
+                  <Zap size={15} />
+                  {t("aiOptimizeHeading")}
+                </span>
+                <span className="demo-pill-tag">ResumeSkills</span>
               </div>
-              <p>{t("after")}</p>
+              <p>
+                {t("aiOptimizeAfterStart")}
+                <span className="demo-metric-token">{t("aiOptimizeMetric")}</span>
+                {t("aiOptimizeAfterEnd")}
+              </p>
               <div className="demo-paper-footer">
-                <span>{t("clear")}</span><span>{t("yourVoice")}</span>
+                <span>{t("aiSkillBullet")}</span>
+                <span>{t("aiSkillQuantify")}</span>
+                <span>{t("aiNoFabricate")}</span>
               </div>
             </div>
           </>
         )}
-        {kind === "grammar" && (
-          <div className="demo-paper demo-proofreading">
-            <div className="demo-paper-heading"><span><FileText size={16} />{t("experience")}</span></div>
-            <div className="demo-proof-lines"><span /><span /></div>
-            <p className="demo-proof-sentence">
-              {t("grammarStart")}
-              <span className="demo-correction"><del>{t("grammarError")}</del><ins>{t("grammarCorrect")}</ins></span>
-              {t("grammarEnd")}
-            </p>
-            <div className="demo-proof-lines"><span /><span /></div>
-            <div className="demo-correction-note">
-              <span className="demo-check"><Check size={15} /></span>
-              <span>{t("corrected")}</span>
-              <span className="demo-correction-pair">{t("grammarError")}<ArrowRight size={13} />{t("grammarCorrect")}</span>
+
+        {kind === "assistant-jd" && (
+          <div className="demo-paper demo-jd-card">
+            <div className="demo-paper-heading">
+              <span>
+                <Target size={15} />
+                {t("aiJdHeading")}
+              </span>
+              <span className="demo-score-badge">{t("aiJdScore")}</span>
+            </div>
+            <div className="demo-jd-section">
+              <span className="demo-eyebrow">{t("aiJdMissingLabel")}</span>
+              <div className="demo-keyword-row">
+                {["Kubernetes", "gRPC", "Prometheus", "RAG"].map((kw, index) => (
+                  <span
+                    className="demo-keyword-chip"
+                    style={{ animationDelay: `${index * 90 + 140}ms` }}
+                    key={kw}
+                  >
+                    + {kw}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="demo-jd-suggestion">
+              <span className="demo-eyebrow">{t("aiJdAlignedLabel")}</span>
+              <p>{t("aiJdAlignedText")}</p>
+            </div>
+            <div className="demo-paper-footer">
+              <span>resume-tailor</span>
+              <span>resume-ats-optimizer</span>
             </div>
           </div>
         )}
-        {kind === "local" && (
+
+        {kind === "assistant-custom" && (
           <>
-            <div className="demo-device-label"><Cloud size={17} />{t("yourDevice")}</div>
-            <div className="demo-archive">
-              <div className="demo-archive-heading"><ShieldCheck size={19} /><span>{t("yourResume")}</span><LockKeyhole size={14} /></div>
-              {["resume-cloud.db", "resume.pdf"].map((file, index) => (
-                <div className="demo-archive-file" style={{ animationDelay: `${index * 140}ms` }} key={file}>
-                  <span className="demo-file-icon"><FileText size={20} strokeWidth={1.3} /></span>
-                  <span><strong>{file}</strong><small>{t(index === 0 ? "backup" : "apply")}</small></span>
-                  <Check size={15} />
-                </div>
-              ))}
-              <div className="demo-archive-status"><span />{t("localTitle")}</div>
+            <div className="demo-prompt-box">
+              <span className="demo-eyebrow">
+                <SlidersHorizontal size={12} />
+                {t("aiCustomPromptLabel")}
+              </span>
+              <p>{t("aiCustomPrompt")}</p>
+            </div>
+            <FlowConnector />
+            <div className="demo-paper demo-polished">
+              <div className="demo-paper-heading">
+                <span>
+                  <Sparkles size={15} />
+                  {t("aiCustomResultHeading")}
+                </span>
+                <Check size={15} />
+              </div>
+              <p>{t("aiCustomResultText")}</p>
+              <div className="demo-paper-footer">
+                <span>{t("aiCustomScope")}</span>
+                <span>{t("aiCustomKeepRest")}</span>
+              </div>
             </div>
           </>
         )}
+
+        {kind === "assistant-review" && (
+          <div className="demo-paper demo-review-card">
+            <div className="demo-paper-heading">
+              <span>
+                <Layers size={15} />
+                {t("aiReviewHeading")}
+              </span>
+              <span className="demo-pill-tag">{t("aiReviewSideBySide")}</span>
+            </div>
+            <div className="demo-diff-stack">
+              <div className="demo-diff-row demo-diff-old">
+                <span className="demo-diff-label">{t("aiReviewOriginal")}</span>
+                <p>{t("before")}</p>
+              </div>
+              <div className="demo-diff-row demo-diff-new">
+                <span className="demo-diff-label">{t("aiReviewSuggested")}</span>
+                <p>{t("after")}</p>
+              </div>
+            </div>
+            <div className="demo-action-bar">
+              <span className="demo-action-btn demo-action-accept">
+                <Check size={13} />
+                {t("aiActionAccept")}
+              </span>
+              <span className="demo-action-btn">
+                <X size={13} />
+                {t("aiActionReject")}
+              </span>
+              <span className="demo-action-btn">
+                <Pencil size={12} />
+                {t("aiActionManual")}
+              </span>
+            </div>
+            <div className="demo-paper-footer">
+              <span>{t("aiReviewBatch")}</span>
+              <span>{t("aiReviewUndo")}</span>
+            </div>
+          </div>
+        )}
+
+        {kind === "local" && (
+          <>
+            <div className="demo-device-label">
+              <Cloud size={17} />
+              {t("yourDevice")}
+            </div>
+            <div className="demo-archive">
+              <div className="demo-archive-heading">
+                <ShieldCheck size={19} />
+                <span>{t("yourResume")}</span>
+                <LockKeyhole size={14} />
+              </div>
+              {["resume-cloud.db", "resume.pdf"].map((file, index) => (
+                <div
+                  className="demo-archive-file"
+                  style={{ animationDelay: `${index * 140}ms` }}
+                  key={file}
+                >
+                  <span className="demo-file-icon">
+                    <FileText size={20} strokeWidth={1.3} />
+                  </span>
+                  <span>
+                    <strong>{file}</strong>
+                    <small>{t(index === 0 ? "backup" : "apply")}</small>
+                  </span>
+                  <Check size={15} />
+                </div>
+              ))}
+              <div className="demo-archive-status">
+                <span />
+                {t("localTitle")}
+              </div>
+            </div>
+          </>
+        )}
+
         {kind === "export" && (
           <>
-            <div className="demo-export-source"><FileText size={25} strokeWidth={1.2} /><span>{t("yourResume")}</span></div>
+            <div className="demo-export-source">
+              <FileText size={25} strokeWidth={1.2} />
+              <span>{t("yourResume")}</span>
+            </div>
             <FlowConnector className="demo-export-connector" />
             <div className="demo-format-grid">
               {[
@@ -92,9 +222,14 @@ export default function FeatureDemo({ kind }: { kind: DemoKind }) {
                 { name: "JSON", label: t("backup") },
                 { name: "Markdown", label: ".md" },
               ].map((format, index) => (
-                <div className="demo-format" key={format.name} style={{ animationDelay: `${index * 100 + 100}ms` }}>
+                <div
+                  className="demo-format"
+                  key={format.name}
+                  style={{ animationDelay: `${index * 100 + 100}ms` }}
+                >
                   <FileText size={20} strokeWidth={1.2} />
-                  <strong>{format.name}</strong><small>{format.label}</small>
+                  <strong>{format.name}</strong>
+                  <small>{format.label}</small>
                 </div>
               ))}
             </div>
