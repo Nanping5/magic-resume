@@ -8,6 +8,7 @@ import {
   type SuggestionStatus,
 } from "@/lib/ai-assistant";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
+import { registerSessionResetListener, useAuthStore } from "@/store/useAuthStore";
 import type { ResumeData } from "@/types/resume";
 
 export interface AssistantErrorState {
@@ -128,16 +129,7 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
       return false;
     }
 
-    const aiConfig = useAIConfigStore.getState();
-    if (!aiConfig.officialAILoaded) {
-      await aiConfig.loadOfficialAI();
-    }
-    const freshConfig = useAIConfigStore.getState();
-    const profile = getTaskModel(freshConfig, "text");
-    if (!profile) {
-      set({ error: { code: "configRequired" } });
-      return false;
-    }
+    const expectedResumeId = resume.id;
 
     if (activeController) {
       activeController.abort();
@@ -146,12 +138,35 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
     activeController = controller;
 
     set({
-      resumeId: resume.id,
+      resumeId: expectedResumeId,
       isAnalyzing: true,
       error: null,
     });
 
     try {
+      const aiConfig = useAIConfigStore.getState();
+      if (!aiConfig.officialAILoaded) {
+        await aiConfig.loadOfficialAI();
+      }
+
+      if (
+        activeController !== controller ||
+        controller.signal.aborted ||
+        get().resumeId !== expectedResumeId
+      ) {
+        return false;
+      }
+
+      const freshConfig = useAIConfigStore.getState();
+      const profile = getTaskModel(freshConfig, "text");
+      if (!profile) {
+        set({
+          isAnalyzing: false,
+          error: { code: "configRequired" },
+        });
+        return false;
+      }
+
       const connection = toAIConnection(profile);
       const response = await fetchAIClient(connection, "/api/ai-assistant", {
         method: "POST",
@@ -177,22 +192,40 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
 
       const payload = await response.json().catch(() => ({}));
 
+      if (
+        activeController !== controller ||
+        controller.signal.aborted ||
+        get().resumeId !== expectedResumeId
+      ) {
+        return false;
+      }
+
       if (!response.ok) {
-        if (controller.signal.aborted) return false;
-        const code =
-          response.status === 429
-            ? "rateLimited"
-            : typeof payload?.code === "string"
-              ? payload.code
-              : typeof payload?.error?.code === "string"
-                ? payload.error.code
-                : "requestFailed";
         const message =
           typeof payload?.error?.message === "string"
             ? payload.error.message
             : typeof payload?.message === "string"
               ? payload.message
               : undefined;
+        const explicitCode =
+          typeof payload?.code === "string"
+            ? payload.code
+            : typeof payload?.error?.code === "string"
+              ? payload.error.code
+              : typeof payload?.error === "string"
+                ? payload.error
+                : null;
+        if (response.status === 401) {
+          useAuthStore.getState().handleUnauthorized();
+          set({
+            isAnalyzing: false,
+            error: { code: explicitCode ?? "unauthorized", message },
+          });
+          return false;
+        }
+        const code =
+          explicitCode ??
+          (response.status === 429 ? "rateLimited" : "requestFailed");
         set({
           isAnalyzing: false,
           error: { code, message },
@@ -200,7 +233,13 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
         return false;
       }
 
-      if (controller.signal.aborted) return false;
+      if (!Array.isArray(payload?.suggestions)) {
+        set({
+          isAnalyzing: false,
+          error: { code: "invalidOutput" },
+        });
+        return false;
+      }
 
       set({
         isAnalyzing: false,
@@ -209,8 +248,11 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
       });
       return true;
     } catch (error) {
-      if (controller.signal.aborted) {
-        set({ isAnalyzing: false });
+      if (
+        activeController !== controller ||
+        controller.signal.aborted ||
+        get().resumeId !== expectedResumeId
+      ) {
         return false;
       }
       const isAbort =
@@ -258,3 +300,20 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
       };
     }),
 }));
+
+registerSessionResetListener(() => {
+  if (activeController) {
+    activeController.abort();
+    activeController = null;
+  }
+  useAIAssistantStore.setState({
+    isOpen: false,
+    resumeId: null,
+    mode: "quick-optimize",
+    jobDescription: "",
+    customInstruction: "",
+    isAnalyzing: false,
+    error: null,
+    result: null,
+  });
+});

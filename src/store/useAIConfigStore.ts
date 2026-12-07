@@ -21,6 +21,7 @@ import {
   type PdfSupportMode,
 } from "@/config/ai-models";
 import { migrateAISettings } from "./ai-config-migration";
+import { registerSessionResetListener } from "./useAuthStore";
 
 export interface OfficialAIPublicModel {
   id: string;
@@ -39,7 +40,19 @@ export interface OfficialAIPublicStatus {
   models: OfficialAIPublicModel[];
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
+  quota?: {
+    userUsed: number;
+    userLimit: number;
+    userRemaining: number;
+    dateUtc: string;
+  };
 }
+
+const NOOP_STORAGE = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
 
 const EMPTY_OFFICIAL_AI: OfficialAIPublicStatus = {
   enabled: false,
@@ -225,7 +238,7 @@ export const createAIConfigStore = (storage?: PersistStorage<AISettingsData>) =>
                 cache: "no-store",
               });
               if (!response.ok) {
-                get().applyOfficialAIStatus(EMPTY_OFFICIAL_AI);
+                set({ officialAILoading: false });
                 return;
               }
               const data = (await response.json()) as OfficialAIPublicStatus;
@@ -235,7 +248,7 @@ export const createAIConfigStore = (storage?: PersistStorage<AISettingsData>) =>
                   : EMPTY_OFFICIAL_AI,
               );
             } catch {
-              get().applyOfficialAIStatus(EMPTY_OFFICIAL_AI);
+              set({ officialAILoading: false });
             } finally {
               if (inFlightOfficialFetch === task) {
                 inFlightOfficialFetch = null;
@@ -360,18 +373,34 @@ export const createAIConfigStore = (storage?: PersistStorage<AISettingsData>) =>
         name: "ai-config-storage",
         version: 2,
         storage:
-          storage ?? createJSONStorage<AISettingsData>(() => localStorage),
-        partialize: ({ models, textModelId, pdfModelId }) => ({
+          storage ??
+          createJSONStorage<AISettingsData>(() =>
+            typeof localStorage !== "undefined" ? localStorage : NOOP_STORAGE,
+          ),
+        partialize: ({
+          models,
+          textModelId,
+          pdfModelId,
+          userExplicitTextUnassigned,
+          userExplicitPdfUnassigned,
+        }) => ({
           // Never persist server-managed official profiles into localStorage
           models: models.filter((model) => model.provider !== OFFICIAL_AI_PROVIDER),
           textModelId,
           pdfModelId,
+          ...(userExplicitTextUnassigned ? { userExplicitTextUnassigned: true } : {}),
+          ...(userExplicitPdfUnassigned ? { userExplicitPdfUnassigned: true } : {}),
         }),
         migrate: migrateAISettings,
-        merge: (persisted, current) => ({
-          ...current,
-          ...migrateAISettings(persisted),
-        }),
+        merge: (persisted, current) => {
+          const migrated = migrateAISettings(persisted);
+          return {
+            ...current,
+            userExplicitTextUnassigned: false,
+            userExplicitPdfUnassigned: false,
+            ...migrated,
+          };
+        },
       },
     ),
   );
@@ -379,3 +408,13 @@ export const createAIConfigStore = (storage?: PersistStorage<AISettingsData>) =>
 
 export const useAIConfigStore = createAIConfigStore();
 export { getModelPdfMode };
+
+registerSessionResetListener(() => {
+  useAIConfigStore.setState((state) => ({
+    officialAILoaded: false,
+    officialAILoading: false,
+    officialAI: state.officialAI.quota
+      ? { ...state.officialAI, quota: undefined }
+      : state.officialAI,
+  }));
+});

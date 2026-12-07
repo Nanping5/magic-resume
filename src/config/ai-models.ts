@@ -74,6 +74,8 @@ export interface AISettingsData {
   models: AIModelProfile[];
   textModelId: string | null;
   pdfModelId: string | null;
+  userExplicitTextUnassigned?: boolean;
+  userExplicitPdfUnassigned?: boolean;
 }
 
 export interface BuiltinAIModel {

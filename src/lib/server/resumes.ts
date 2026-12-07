@@ -1,11 +1,30 @@
 import { randomUUID } from "node:crypto";
 import type { ResumeData } from "@/types/resume";
+import { ResumeImportError } from "../resume-import-schema";
+import { readLimitedJson } from "./ai-request";
 import { getDb } from "./db";
 import { authenticateRequest } from "./auth";
 import { enforceRateLimit, getRateLimitPolicies } from "./rate-limit";
 
 const MAX_RESUME_PAYLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per resume document
+const DEFAULT_MAX_RESUMES_PER_USER = 100;
 const RESUME_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function getMaxResumesPerUser(): number {
+  const raw = process.env.MAX_RESUMES_PER_USER?.trim();
+  if (!raw) return DEFAULT_MAX_RESUMES_PER_USER;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0
+    ? parsed
+    : DEFAULT_MAX_RESUMES_PER_USER;
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /UNIQUE constraint failed/i.test(error.message)
+  );
+}
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -31,18 +50,16 @@ async function parseResumeBody(request: Request): Promise<{
   ok: false;
   response: Response;
 }> {
-  const rawText = await request.text();
-  if (Buffer.byteLength(rawText, "utf8") > MAX_RESUME_PAYLOAD_BYTES) {
-    return { ok: false, response: jsonNoStore({ error: "payloadTooLarge" }, 413) };
-  }
-
   try {
-    const parsed = JSON.parse(rawText);
+    const parsed = await readLimitedJson(request, MAX_RESUME_PAYLOAD_BYTES);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return { ok: false, response: jsonNoStore({ error: "invalidResumeData" }, 400) };
     }
     return { ok: true, data: parsed as Record<string, unknown> };
-  } catch {
+  } catch (error) {
+    if (error instanceof ResumeImportError && error.status === 413) {
+      return { ok: false, response: jsonNoStore({ error: "payloadTooLarge" }, 413) };
+    }
     return { ok: false, response: jsonNoStore({ error: "invalidJson" }, 400) };
   }
 }
@@ -155,6 +172,13 @@ export async function handleCreateResume(request: Request): Promise<Response> {
     return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
   }
 
+  const countRow = db
+    .prepare("SELECT COUNT(*) as total FROM resumes WHERE user_id = ?")
+    .get(auth.user.id) as { total: number } | undefined;
+  if ((countRow?.total ?? 0) >= getMaxResumesPerUser()) {
+    return jsonNoStore({ error: "resumeLimitReached" }, 403);
+  }
+
   const title =
     typeof payload.title === "string" && payload.title.trim()
       ? payload.title.trim()
@@ -179,10 +203,17 @@ export async function handleCreateResume(request: Request): Promise<Response> {
 
   const dataJson = JSON.stringify(resumeToStore);
 
-  db.prepare(
-    `INSERT INTO resumes (id, user_id, title, template_id, data_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, auth.user.id, title, templateId, dataJson, createdAt, updatedAt);
+  try {
+    db.prepare(
+      `INSERT INTO resumes (id, user_id, title, template_id, data_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, auth.user.id, title, templateId, dataJson, createdAt, updatedAt);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
+    }
+    throw error;
+  }
 
   return jsonNoStore({ resume: resumeToStore }, 201);
 }
@@ -266,12 +297,39 @@ export async function handleUpdateResume(
     return jsonNoStore({ resume: resumeToStore }, 200);
   }
 
-  db.prepare(
-    `INSERT INTO resumes (id, user_id, title, template_id, data_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(resumeId, auth.user.id, title, templateId, dataJson, createdAt, updatedAt);
+  const countRow = db
+    .prepare("SELECT COUNT(*) as total FROM resumes WHERE user_id = ?")
+    .get(auth.user.id) as { total: number } | undefined;
+  if ((countRow?.total ?? 0) >= getMaxResumesPerUser()) {
+    return jsonNoStore({ error: "resumeLimitReached" }, 403);
+  }
 
-  return jsonNoStore({ resume: resumeToStore }, 201);
+  try {
+    db.prepare(
+      `INSERT INTO resumes (id, user_id, title, template_id, data_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(resumeId, auth.user.id, title, templateId, dataJson, createdAt, updatedAt);
+    return jsonNoStore({ resume: resumeToStore }, 201);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      const winner = db
+        .prepare("SELECT user_id FROM resumes WHERE id = ?")
+        .get(resumeId) as { user_id: string } | undefined;
+      if (winner && winner.user_id !== auth.user.id) {
+        return jsonNoStore({ error: "notFound" }, 404);
+      }
+      if (winner) {
+        db.prepare(
+          `UPDATE resumes
+           SET title = ?, template_id = ?, data_json = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`
+        ).run(title, templateId, dataJson, updatedAt, resumeId, auth.user.id);
+        return jsonNoStore({ resume: resumeToStore }, 200);
+      }
+      return jsonNoStore({ error: "resumeConflict" }, 409);
+    }
+    throw error;
+  }
 }
 
 export function handleDeleteResume(request: Request, resumeId: string): Response {

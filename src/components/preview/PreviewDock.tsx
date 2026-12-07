@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/tooltip";
 import TemplateSheet from "@/components/shared/TemplateSheet";
 import { cn } from "@/lib/utils";
-import { useResumeStore } from "@/store/useResumeStore";
+import { flushResumeCloudSave, useResumeStore } from "@/store/useResumeStore";
 import { useAIAssistantStore } from "@/store/useAIAssistantStore";
 import {
   dismissSidebarGuide,
@@ -96,6 +96,7 @@ const PreviewDock = ({
   const toggleAssistant = useAIAssistantStore((state) => state.toggleAssistant);
 
   const [showSidebarGuide, setShowSidebarGuide] = useState(false);
+  const [isCopying, setIsCopying] = useState(false);
 
   useEffect(() => {
     setShowSidebarGuide(shouldShowSidebarGuide(activeResumeId));
@@ -110,24 +111,32 @@ const PreviewDock = ({
     toggleAssistant();
   }, [toggleAssistant]);
 
-  const handleCopyResume = useCallback(() => {
-    if (!activeResumeId) return;
+  const handleCopyResume = useCallback(async () => {
+    if (!activeResumeId || isCopying) return;
+    setIsCopying(true);
     try {
       const newId = duplicateResume(activeResumeId);
+      if (!newId) {
+        toast.error(t("copyResume.error"));
+        return;
+      }
       const targetPath = `/app/workbench/${newId}`;
       setActiveResume(newId);
+      await flushResumeCloudSave(newId);
       toast.success(t("copyResume.success"));
-      router.push({ to: "/app/workbench/$id", params: { id: newId } });
+      await router.push({ to: "/app/workbench/$id", params: { id: newId } });
 
       requestAnimationFrame(() => {
         if (window.location.pathname !== targetPath) {
           window.location.assign(targetPath);
         }
       });
-    } catch (error) {
+    } catch {
       toast.error(t("copyResume.error"));
+    } finally {
+      setIsCopying(false);
     }
-  }, [activeResumeId, duplicateResume, router, setActiveResume, t]);
+  }, [activeResumeId, duplicateResume, isCopying, router, setActiveResume, t]);
 
   return (
     <>
@@ -250,15 +259,18 @@ const PreviewDock = ({
               <DockIcon>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <div
+                    <button
+                      type="button"
+                      disabled={isCopying}
                       className={cn(
                         "flex cursor-pointer h-7 w-7 items-center justify-center rounded-lg",
-                        "hover:bg-gray-100/50 dark:hover:bg-secondary/50"
+                        "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
+                        isCopying && "opacity-50 pointer-events-none"
                       )}
                       onClick={handleCopyResume}
                     >
                       <Copy className="h-4 w-4" />
-                    </div>
+                    </button>
                   </TooltipTrigger>
                   <TooltipContent side="left" sideOffset={10}>
                     <p>{t("copyResume.tooltip")}</p>

@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { getFileHandle, verifyPermission } from "@/utils/fileSystem";
 import {
   BasicInfo,
   Education,
@@ -30,12 +29,11 @@ import {
   restoreResumeSnapshot,
   clearHistoryGroup,
 } from "./resumeHistory";
-import { registerSessionResetListener, useAuthStore } from "./useAuthStore";
-
-interface PendingSync {
-  timer: ReturnType<typeof setTimeout>;
-  prevResume?: ResumeData;
-}
+import {
+  registerBeforeLogoutHook,
+  registerSessionResetListener,
+  useAuthStore,
+} from "./useAuthStore";
 
 export type CloudSyncStatus = "idle" | "saving" | "saved" | "error";
 
@@ -65,10 +63,6 @@ interface ResumeStore {
     options?: UpdateResumeOptions
   ) => void;
   setActiveResume: (resumeId: string) => void;
-  updateResumeFromFile: (
-    resume: ResumeData,
-    sourceModifiedAt?: number
-  ) => boolean;
   undo: () => void;
   redo: () => void;
   canUndo: () => boolean;
@@ -123,9 +117,13 @@ const createDefaultCustomItem = (): CustomItem => ({
 
 // Cloud sync scheduling: coalesce high-frequency editor writes per resume ID.
 const CLOUD_SAVE_DEBOUNCE_MS = 450;
+const MAX_KEEPALIVE_BYTES = 60 * 1024;
 const pendingCloudTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const dirtyCloudResumes = new Map<string, ResumeData>();
-const inFlightCloudWrites = new Set<string>();
+const queuedCloudSnapshots = new Map<string, ResumeData | null>();
+const cloudWriteChains = new Map<string, Promise<boolean>>();
+const unsavedNewIds = new Set<string>();
+const resumeWriteGenerations = new Map<string, number>();
 let storeEpoch = 0;
 
 function clearAllCloudTimers() {
@@ -134,7 +132,10 @@ function clearAllCloudTimers() {
   }
   pendingCloudTimers.clear();
   dirtyCloudResumes.clear();
-  inFlightCloudWrites.clear();
+  queuedCloudSnapshots.clear();
+  cloudWriteChains.clear();
+  unsavedNewIds.clear();
+  resumeWriteGenerations.clear();
 }
 
 function clearCloudTimerFor(resumeId: string) {
@@ -144,75 +145,144 @@ function clearCloudTimerFor(resumeId: string) {
     pendingCloudTimers.delete(resumeId);
   }
   dirtyCloudResumes.delete(resumeId);
+  queuedCloudSnapshots.delete(resumeId);
+  unsavedNewIds.delete(resumeId);
 }
 
-async function persistResumeToCloud(
+function enqueueCloudWrite(
+  resumeId: string,
+  resume: ResumeData | null,
+  task: () => Promise<boolean>
+): Promise<boolean> {
+  queuedCloudSnapshots.set(resumeId, resume);
+  const previous = cloudWriteChains.get(resumeId) ?? Promise.resolve(true);
+  const current = previous
+    .then(task, task)
+    .finally(() => {
+      if (cloudWriteChains.get(resumeId) === current) {
+        cloudWriteChains.delete(resumeId);
+      }
+      if (queuedCloudSnapshots.get(resumeId) === resume) {
+        queuedCloudSnapshots.delete(resumeId);
+      }
+    });
+  cloudWriteChains.set(resumeId, current);
+  return current;
+}
+
+async function sendCloudResumeWrite(
   resume: ResumeData,
+  epochAtStart: number,
+  generationAtStart: number,
   options?: { keepalive?: boolean; isNew?: boolean }
 ): Promise<boolean> {
   if (typeof window === "undefined") return true;
-  const epochAtStart = storeEpoch;
   const resumeId = resume.id;
+  if (
+    epochAtStart !== storeEpoch ||
+    (resumeWriteGenerations.get(resumeId) ?? 0) !== generationAtStart
+  ) {
+    return false;
+  }
 
-  inFlightCloudWrites.add(resumeId);
   useResumeStore.setState({ syncStatus: "saving", syncError: null });
 
+  const body = JSON.stringify(resume);
+  const useKeepalive =
+    Boolean(options?.keepalive) &&
+    new TextEncoder().encode(body).length <= MAX_KEEPALIVE_BYTES;
+
+  let usePost = Boolean(options?.isNew || unsavedNewIds.has(resumeId));
+
   try {
-    const endpoint = options?.isNew
-      ? "/api/resumes"
-      : `/api/resumes/${encodeURIComponent(resumeId)}`;
-    const method = options?.isNew ? "POST" : "PUT";
+    const sendRequest = (asPost: boolean) =>
+      fetch(
+        asPost ? "/api/resumes" : `/api/resumes/${encodeURIComponent(resumeId)}`,
+        {
+          method: asPost ? "POST" : "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body,
+          keepalive: useKeepalive,
+        }
+      );
 
-    const response = await fetch(endpoint, {
-      method,
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(resume),
-      keepalive: options?.keepalive,
-    });
+    let response = await sendRequest(usePost);
 
-    if (epochAtStart !== storeEpoch) {
+    if (
+      epochAtStart !== storeEpoch ||
+      (resumeWriteGenerations.get(resumeId) ?? 0) !== generationAtStart
+    ) {
       return false;
+    }
+
+    // If POST returned 409 because the record already exists on server, retry with PUT
+    if (usePost && response.status === 409) {
+      unsavedNewIds.delete(resumeId);
+      usePost = false;
+      response = await sendRequest(false);
+      if (
+        epochAtStart !== storeEpoch ||
+        (resumeWriteGenerations.get(resumeId) ?? 0) !== generationAtStart
+      ) {
+        return false;
+      }
     }
 
     if (response.status === 401) {
       dirtyCloudResumes.delete(resumeId);
+      unsavedNewIds.delete(resumeId);
       useAuthStore.getState().handleUnauthorized();
       return false;
     }
 
     if (!response.ok) {
-      // If POST returned 409 because a concurrent PUT already created it, retry with PUT
-      if (options?.isNew && response.status === 409) {
-        return persistResumeToCloud(resume, { ...options, isNew: false });
-      }
       throw new Error(`Cloud save failed (${response.status})`);
     }
 
+    unsavedNewIds.delete(resumeId);
     if (dirtyCloudResumes.get(resumeId) === resume) {
       dirtyCloudResumes.delete(resumeId);
     }
 
+    const hasOtherQueued = Array.from(cloudWriteChains.keys()).some(
+      (id) => id !== resumeId
+    );
     if (
       dirtyCloudResumes.size === 0 &&
       pendingCloudTimers.size === 0 &&
-      inFlightCloudWrites.size <= 1
+      !hasOtherQueued
     ) {
       useResumeStore.setState({ syncStatus: "saved", syncError: null });
     }
     return true;
   } catch (error) {
-    if (epochAtStart === storeEpoch) {
-      dirtyCloudResumes.set(resumeId, resume);
+    if (
+      epochAtStart === storeEpoch &&
+      (resumeWriteGenerations.get(resumeId) ?? 0) === generationAtStart
+    ) {
+      // Never overwrite a newer edit that arrived while this failed write was in flight
+      if (!dirtyCloudResumes.has(resumeId)) {
+        dirtyCloudResumes.set(resumeId, resume);
+      }
       useResumeStore.setState({
         syncStatus: "error",
         syncError: error instanceof Error ? error.message : "Cloud save failed",
       });
     }
     return false;
-  } finally {
-    inFlightCloudWrites.delete(resumeId);
   }
+}
+
+function persistResumeToCloud(
+  resume: ResumeData,
+  options?: { keepalive?: boolean; isNew?: boolean }
+): Promise<boolean> {
+  const epochAtStart = storeEpoch;
+  const generationAtStart = resumeWriteGenerations.get(resume.id) ?? 0;
+  return enqueueCloudWrite(resume.id, resume, () =>
+    sendCloudResumeWrite(resume, epochAtStart, generationAtStart, options)
+  );
 }
 
 function scheduleCloudSave(
@@ -221,6 +291,9 @@ function scheduleCloudSave(
 ) {
   if (typeof window === "undefined") return;
   const resumeId = resume.id;
+  if (options?.isNew) {
+    unsavedNewIds.add(resumeId);
+  }
   dirtyCloudResumes.set(resumeId, resume);
 
   const existingTimer = pendingCloudTimers.get(resumeId);
@@ -247,24 +320,61 @@ function scheduleCloudSave(
 
 export const flushResumePersistence = (options?: { keepalive?: boolean }): boolean => {
   if (typeof window === "undefined") return true;
-  let hadWork = false;
   for (const [resumeId, timer] of Array.from(pendingCloudTimers.entries())) {
     clearTimeout(timer);
     pendingCloudTimers.delete(resumeId);
     const resume = dirtyCloudResumes.get(resumeId);
     if (resume) {
-      hadWork = true;
       void persistResumeToCloud(resume, { keepalive: options?.keepalive ?? true });
     }
   }
   for (const [resumeId, resume] of Array.from(dirtyCloudResumes.entries())) {
-    if (!inFlightCloudWrites.has(resumeId)) {
-      hadWork = true;
+    if (queuedCloudSnapshots.get(resumeId) !== resume) {
       void persistResumeToCloud(resume, { keepalive: options?.keepalive ?? true });
     }
   }
-  return !hadWork || true;
+  return dirtyCloudResumes.size === 0 && cloudWriteChains.size === 0;
 };
+
+export async function flushResumePersistenceAsync(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const writes: Promise<boolean>[] = [];
+  for (const [resumeId, timer] of Array.from(pendingCloudTimers.entries())) {
+    clearTimeout(timer);
+    pendingCloudTimers.delete(resumeId);
+    const resume = dirtyCloudResumes.get(resumeId);
+    if (resume) {
+      writes.push(persistResumeToCloud(resume));
+    }
+  }
+  for (const [resumeId, resume] of Array.from(dirtyCloudResumes.entries())) {
+    if (queuedCloudSnapshots.get(resumeId) !== resume) {
+      writes.push(persistResumeToCloud(resume));
+    }
+  }
+  await Promise.allSettled([
+    ...writes,
+    ...Array.from(cloudWriteChains.values()),
+  ]);
+}
+
+export async function flushResumeCloudSave(resumeId: string): Promise<boolean> {
+  if (typeof window === "undefined") return true;
+  const timer = pendingCloudTimers.get(resumeId);
+  if (timer) {
+    clearTimeout(timer);
+    pendingCloudTimers.delete(resumeId);
+  }
+  const dirty = dirtyCloudResumes.get(resumeId);
+  if (dirty && queuedCloudSnapshots.get(resumeId) !== dirty) {
+    return persistResumeToCloud(dirty);
+  }
+  const inFlight = cloudWriteChains.get(resumeId);
+  if (inFlight) {
+    return inFlight;
+  }
+  return dirty ? persistResumeToCloud(dirty) : true;
+}
 
 if (typeof window !== "undefined") {
   const flushWhenHidden = () => {
@@ -283,158 +393,6 @@ if (typeof window !== "undefined") {
     document.removeEventListener("visibilitychange", flushWhenHidden);
   });
 }
-
-const parseTimestamp = (value?: string): number | null => {
-  if (!value) {
-    return null;
-  }
-
-  const timestamp = new Date(value).getTime();
-  return Number.isFinite(timestamp) ? timestamp : null;
-};
-
-const shouldImportResumeFromFile = (
-  fileResume: ResumeData,
-  localResume?: ResumeData,
-  sourceModifiedAt?: number
-) => {
-  if (!localResume) {
-    return true;
-  }
-
-  const fileUpdatedAt = parseTimestamp(fileResume.updatedAt);
-  const localUpdatedAt = parseTimestamp(localResume.updatedAt);
-  const fileModifiedAt =
-    typeof sourceModifiedAt === "number" && Number.isFinite(sourceModifiedAt)
-      ? sourceModifiedAt
-      : null;
-
-  if (fileUpdatedAt !== null && localUpdatedAt !== null) {
-    if (fileUpdatedAt !== localUpdatedAt) {
-      return fileUpdatedAt > localUpdatedAt;
-    }
-
-    return fileModifiedAt !== null && fileModifiedAt > localUpdatedAt + 1000;
-  }
-
-  if (fileUpdatedAt !== null && localUpdatedAt === null) {
-    return true;
-  }
-
-  if (fileUpdatedAt === null && localUpdatedAt !== null) {
-    return fileModifiedAt !== null && fileModifiedAt > localUpdatedAt + 1000;
-  }
-
-  return fileModifiedAt !== null;
-};
-
-const normalizeImportedResume = (
-  resume: ResumeData,
-  sourceModifiedAt?: number
-) => {
-  if (
-    typeof sourceModifiedAt !== "number" ||
-    !Number.isFinite(sourceModifiedAt)
-  ) {
-    return resume;
-  }
-
-  const fileUpdatedAt = parseTimestamp(resume.updatedAt);
-  if (fileUpdatedAt !== null && fileUpdatedAt >= sourceModifiedAt) {
-    return resume;
-  }
-
-  return {
-    ...resume,
-    updatedAt: new Date(sourceModifiedAt).toISOString(),
-  };
-};
-
-// Optional local backup folder sync (if user explicitly configured one in Settings)
-const syncResumeToFile = async (
-  resumeData: ResumeData,
-  prevResume?: ResumeData
-) => {
-  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
-    return;
-  }
-
-  try {
-    const handle = await getFileHandle("syncDirectory");
-    if (!handle) {
-      return;
-    }
-
-    const hasPermission = await verifyPermission(handle);
-    if (!hasPermission) {
-      return;
-    }
-
-    const dirHandle = handle as FileSystemDirectoryHandle;
-
-    if (
-      prevResume &&
-      prevResume.id === resumeData.id &&
-      prevResume.title !== resumeData.title
-    ) {
-      try {
-        await dirHandle.removeEntry(`${prevResume.title}.json`);
-      } catch (error) {
-        console.warn("Error deleting old file:", error);
-      }
-    }
-
-    const fileName = `${resumeData.title}.json`;
-    const fileHandle = await dirHandle.getFileHandle(fileName, {
-      create: true,
-    });
-    const writable = await fileHandle.createWritable();
-    await writable.write(JSON.stringify(resumeData, null, 2));
-    await writable.close();
-  } catch (error) {
-    console.error("Error syncing resume to file:", error);
-  }
-};
-
-const pendingSyncs = new Map<string, PendingSync>();
-
-const clearPendingSync = (resumeId: string) => {
-  const pendingSync = pendingSyncs.get(resumeId);
-  if (!pendingSync) {
-    return;
-  }
-
-  clearTimeout(pendingSync.timer);
-  pendingSyncs.delete(resumeId);
-};
-
-const clearAllFileSyncs = () => {
-  for (const pending of Array.from(pendingSyncs.values())) {
-    clearTimeout(pending.timer);
-  }
-  pendingSyncs.clear();
-};
-
-const debouncedSyncToFile = (
-  resumeData: ResumeData,
-  prevResume?: ResumeData
-) => {
-  const pendingSync = pendingSyncs.get(resumeData.id);
-  if (pendingSync) {
-    clearTimeout(pendingSync.timer);
-  }
-
-  const prevResumeForSync = pendingSync?.prevResume ?? prevResume;
-  const timer = setTimeout(() => {
-    void syncResumeToFile(resumeData, prevResumeForSync);
-    pendingSyncs.delete(resumeData.id);
-  }, 1500);
-
-  pendingSyncs.set(resumeData.id, {
-    timer,
-    prevResume: prevResumeForSync,
-  });
-};
 
 export const useResumeStore = create<ResumeStore>((set, get) => ({
   resumes: {},
@@ -489,18 +447,35 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       }
 
       set((prev) => {
+        const mergedMap: Record<string, ResumeData> = { ...resumesMap };
+        for (const [id, dirty] of Array.from(dirtyCloudResumes.entries())) {
+          mergedMap[id] = dirty;
+        }
+        for (const id of Array.from(unsavedNewIds.values())) {
+          if (!mergedMap[id] && prev.resumes[id]) {
+            mergedMap[id] = prev.resumes[id];
+          }
+        }
+        for (const id of Array.from(cloudWriteChains.keys())) {
+          if (prev.resumes[id] && !mergedMap[id]) {
+            mergedMap[id] = prev.resumes[id];
+          }
+        }
         const nextActiveId =
-          prev.activeResumeId && resumesMap[prev.activeResumeId]
+          prev.activeResumeId && mergedMap[prev.activeResumeId]
             ? prev.activeResumeId
             : null;
         return {
-          resumes: resumesMap,
+          resumes: mergedMap,
           activeResumeId: nextActiveId,
-          activeResume: nextActiveId ? resumesMap[nextActiveId] : null,
+          activeResume: nextActiveId ? mergedMap[nextActiveId] : null,
           isLoading: false,
           isLoaded: true,
           loadedUserId: userId,
-          syncStatus: "saved",
+          syncStatus:
+            dirtyCloudResumes.size > 0 || cloudWriteChains.size > 0
+              ? "saving"
+              : "saved",
           syncError: null,
         };
       });
@@ -508,7 +483,7 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       if (epochAtStart !== storeEpoch) return;
       set({
         isLoading: false,
-        isLoaded: true,
+        isLoaded: false,
         syncStatus: "error",
         syncError: error instanceof Error ? error.message : "Failed to load resumes",
       });
@@ -574,7 +549,6 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
   resetStore: () => {
     storeEpoch += 1;
     clearAllCloudTimers();
-    clearAllFileSyncs();
     set({
       resumes: {},
       activeResumeId: null,
@@ -642,16 +616,39 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     }));
 
     scheduleCloudSave(newResume, { immediate: true, isNew: true });
-    void syncResumeToFile(newResume);
 
     return id;
   },
 
   updateResume: (resumeId, data, options) => {
+    const dataKeys = Object.keys(data);
+    const isUiOnlyUpdate =
+      dataKeys.length > 0 &&
+      dataKeys.every(
+        (key) => key === "activeSection" || key === "draggingProjectId"
+      );
+
     let nextResumeForCloud: ResumeData | null = null;
     set((state) => {
       const resume = state.resumes[resumeId];
       if (!resume) return state;
+
+      if (isUiOnlyUpdate) {
+        const updatedUiResume = {
+          ...resume,
+          ...data,
+        };
+        return {
+          resumes: {
+            ...state.resumes,
+            [resumeId]: updatedUiResume,
+          },
+          activeResume:
+            state.activeResumeId === resumeId
+              ? updatedUiResume
+              : state.activeResume,
+        };
+      }
 
       const historyKey = getHistoryKey(data, options);
       const shouldPushHistory =
@@ -663,8 +660,6 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
         updatedAt: new Date().toISOString(),
       };
       nextResumeForCloud = updatedResume;
-
-      debouncedSyncToFile(updatedResume, resume);
 
       return {
         resumes: {
@@ -692,39 +687,6 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     }
   },
 
-  updateResumeFromFile: (resume, sourceModifiedAt) => {
-    const localResume = get().resumes[resume.id];
-    if (!shouldImportResumeFromFile(resume, localResume, sourceModifiedAt)) {
-      return false;
-    }
-
-    const importedResume = normalizeImportedResume(resume, sourceModifiedAt);
-    clearHistoryGroup(importedResume.id);
-    clearPendingSync(importedResume.id);
-
-    set((state) => ({
-      resumes: {
-        ...state.resumes,
-        [importedResume.id]: importedResume,
-      },
-      activeResume:
-        state.activeResumeId === importedResume.id
-          ? importedResume
-          : state.activeResume,
-      history: {
-        ...state.history,
-        [importedResume.id]: [],
-      },
-      future: {
-        ...state.future,
-        [importedResume.id]: [],
-      },
-    }));
-
-    scheduleCloudSave(importedResume, { immediate: true });
-    return true;
-  },
-
   undo: () => {
     const { activeResumeId } = get();
     if (!activeResumeId) return;
@@ -742,8 +704,6 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       );
       restoredForCloud = restoredResume;
       clearHistoryGroup(activeResumeId);
-
-      debouncedSyncToFile(restoredResume, currentResume);
 
       return {
         resumes: {
@@ -788,8 +748,6 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       restoredForCloud = restoredResume;
       clearHistoryGroup(activeResumeId);
 
-      debouncedSyncToFile(restoredResume, currentResume);
-
       return {
         resumes: {
           ...state.resumes,
@@ -829,8 +787,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
   deleteResume: (resume) => {
     const resumeId = resume.id;
     const epochAtStart = storeEpoch;
+    resumeWriteGenerations.set(
+      resumeId,
+      (resumeWriteGenerations.get(resumeId) ?? 0) + 1
+    );
     clearHistoryGroup(resumeId);
-    clearPendingSync(resumeId);
     clearCloudTimerFor(resumeId);
 
     set((state) => {
@@ -846,23 +807,25 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       };
     });
 
-    (async () => {
+    void enqueueCloudWrite(resumeId, null, async () => {
+      if (epochAtStart !== storeEpoch) return false;
       try {
         const response = await fetch(`/api/resumes/${encodeURIComponent(resumeId)}`, {
           method: "DELETE",
           credentials: "include",
         });
 
-        if (epochAtStart !== storeEpoch) return;
+        if (epochAtStart !== storeEpoch) return false;
 
         if (response.status === 401) {
           useAuthStore.getState().handleUnauthorized();
-          return;
+          return false;
         }
 
         if (!response.ok && response.status !== 404) {
           throw new Error(`Delete failed (${response.status})`);
         }
+        return true;
       } catch (error) {
         console.error("Error deleting resume from cloud:", error);
         if (epochAtStart === storeEpoch) {
@@ -875,25 +838,9 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
             syncError: error instanceof Error ? error.message : "Delete failed",
           }));
         }
+        return false;
       }
-    })();
-
-    (async () => {
-      try {
-        const handle = await getFileHandle("syncDirectory");
-        if (!handle) return;
-
-        const hasPermission = await verifyPermission(handle);
-        if (!hasPermission) return;
-
-        const dirHandle = handle as FileSystemDirectoryHandle;
-        try {
-          await dirHandle.removeEntry(`${resume.title}.json`);
-        } catch {}
-      } catch (error) {
-        console.error("Error deleting resume file:", error);
-      }
-    })();
+    });
   },
 
   duplicateResume: (resumeId) => {
@@ -1333,10 +1280,13 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     }));
 
     scheduleCloudSave(resume, { immediate: true, isNew: true });
-    void syncResumeToFile(resume);
     return resume.id;
   },
 }));
+
+registerBeforeLogoutHook(async () => {
+  await flushResumePersistenceAsync();
+});
 
 registerSessionResetListener(() => {
   useResumeStore.getState().resetStore();

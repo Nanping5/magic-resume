@@ -35,12 +35,33 @@ interface AuthStore {
 
 type SessionResetListener = () => void;
 const sessionResetListeners = new Set<SessionResetListener>();
+type BeforeLogoutHook = () => Promise<void>;
+const beforeLogoutHooks = new Set<BeforeLogoutHook>();
 
 export function registerSessionResetListener(listener: SessionResetListener): () => void {
   sessionResetListeners.add(listener);
   return () => {
     sessionResetListeners.delete(listener);
   };
+}
+
+export function registerBeforeLogoutHook(hook: BeforeLogoutHook): () => void {
+  beforeLogoutHooks.add(hook);
+  return () => {
+    beforeLogoutHooks.delete(hook);
+  };
+}
+
+async function runBeforeLogoutHooks() {
+  const hooks = Array.from(beforeLogoutHooks);
+  if (hooks.length === 0) return;
+  const timeout = new Promise<void>((resolve) => {
+    setTimeout(resolve, 3000);
+  });
+  await Promise.race([
+    Promise.allSettled(hooks.map((hook) => hook())).then(() => undefined),
+    timeout,
+  ]);
 }
 
 function notifySessionReset() {
@@ -82,9 +103,14 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
         if (!response.ok) {
           const prevUser = get().user;
-          set({ user: null, status: "unauthenticated" });
-          if (prevUser) {
-            notifySessionReset();
+          if (response.status === 401 || response.status === 403 || !prevUser) {
+            set({ user: null, status: "unauthenticated" });
+            if (prevUser) {
+              notifySessionReset();
+            }
+          } else {
+            // Preserve authenticated session on transient 429/5xx responses
+            set({ user: prevUser, status: "authenticated" });
           }
           return null;
         }
@@ -103,9 +129,18 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           return data.user;
         }
 
+        const prevUser = get().user;
         set({ user: null, status: "unauthenticated" });
+        if (prevUser) {
+          notifySessionReset();
+        }
         return null;
       } catch {
+        const prevUser = get().user;
+        if (prevUser) {
+          set({ user: prevUser, status: "authenticated" });
+          return prevUser;
+        }
         set({ user: null, status: "unauthenticated" });
         return null;
       } finally {
@@ -197,6 +232,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   logout: async () => {
     try {
+      await runBeforeLogoutHooks();
       await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "include",

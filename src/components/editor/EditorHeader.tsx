@@ -53,6 +53,9 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
   );
   const isAssistantOpen = useAIAssistantStore((state) => state.isOpen);
   const openAssistant = useAIAssistantStore((state) => state.openAssistant);
+  const syncResumeContext = useAIAssistantStore(
+    (state) => state.syncResumeContext
+  );
   const pendingSuggestionsCount = useAIAssistantStore(
     (state) =>
       state.result?.suggestions.filter((s) => s.status === "pending").length ?? 0
@@ -64,6 +67,10 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
 
   const syncStatus = useResumeStore((state) => state.syncStatus);
   const retryCloudSync = useResumeStore((state) => state.retryCloudSync);
+
+  useEffect(() => {
+    syncResumeContext(resumeId ?? null);
+  }, [resumeId, syncResumeContext]);
 
   useEffect(() => {
     const isEditableTarget = (target: EventTarget | null) => {

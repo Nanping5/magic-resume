@@ -2,8 +2,10 @@ import {
   AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
   BUILTIN_AI_MODELS,
+  OFFICIAL_AI_PROVIDER,
   canModelParsePdf,
   createModelProfile,
+  inferPdfModeForProtocol,
   modelSupportsPdf,
   profileAuthMethod,
   supportsAuthMethod,
@@ -11,6 +13,8 @@ import {
   type AIModelProfile,
   type AIProvider,
   type AISettingsData,
+  type ModelCapabilitySource,
+  type PdfSupportMode,
 } from "@/config/ai-models";
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -25,6 +29,17 @@ const generation = (value: unknown) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
 const isAuthMethod = (value: unknown): value is AIAuthMethod =>
   value === "api-key" || value === "oauth";
+const isPdfMode = (value: unknown): value is PdfSupportMode =>
+  value === "native" || value === "image" || value === "none";
+const isCapabilitySource = (value: unknown): value is ModelCapabilitySource =>
+  value === "builtin" ||
+  value === "provider-catalog" ||
+  value === "public-catalog" ||
+  value === "heuristic" ||
+  value === "official" ||
+  value === "unknown";
+const isOfficialModelId = (value: unknown): value is string =>
+  typeof value === "string" && value.startsWith(`${OFFICIAL_AI_PROVIDER}:`);
 
 function isOfficialDeepSeekUrl(value: string): boolean {
   try {
@@ -77,8 +92,24 @@ function migrateDeepSeekFlash(state: AISettingsData): AISettingsData {
   }
   return {
     models,
-    textModelId: state.textModelId === null ? null : ids.get(state.textModelId) ?? null,
-    pdfModelId: state.pdfModelId === null ? null : ids.get(state.pdfModelId) ?? null,
+    textModelId:
+      state.textModelId === null
+        ? null
+        : isOfficialModelId(state.textModelId)
+          ? state.textModelId
+          : ids.get(state.textModelId) ?? null,
+    pdfModelId:
+      state.pdfModelId === null
+        ? null
+        : isOfficialModelId(state.pdfModelId)
+          ? state.pdfModelId
+          : ids.get(state.pdfModelId) ?? null,
+    ...(state.userExplicitTextUnassigned === true
+      ? { userExplicitTextUnassigned: true }
+      : {}),
+    ...(state.userExplicitPdfUnassigned === true
+      ? { userExplicitPdfUnassigned: true }
+      : {}),
   };
 }
 
@@ -100,6 +131,39 @@ export function migrateAISettings(value: unknown): AISettingsData {
           (protocol) => protocol === entry.protocol,
         ) ?? preset.protocol;
       const model = string(entry.model);
+      const entryCapabilitySource = isCapabilitySource(entry.capabilitySource)
+        ? entry.capabilitySource
+        : undefined;
+      const entryPdfMode = isPdfMode(entry.pdfMode) ? entry.pdfMode : undefined;
+
+      let supportsPdf: boolean;
+      let pdfMode: PdfSupportMode;
+      if (entry.provider === "orcarouter") {
+        supportsPdf = entry.supportsPdf === true;
+        pdfMode = supportsPdf
+          ? entryPdfMode && entryPdfMode !== "none"
+            ? entryPdfMode
+            : "image"
+          : "none";
+      } else if (
+        entryCapabilitySource === "provider-catalog" ||
+        entryCapabilitySource === "public-catalog"
+      ) {
+        pdfMode =
+          entryPdfMode ??
+          (entry.supportsPdf === true
+            ? inferPdfModeForProtocol(protocol, true)
+            : "none");
+        supportsPdf = pdfMode !== "none";
+      } else {
+        supportsPdf = modelSupportsPdf(entry.provider, model);
+        pdfMode = supportsPdf
+          ? entryPdfMode && entryPdfMode !== "none"
+            ? entryPdfMode
+            : inferPdfModeForProtocol(protocol, true)
+          : "none";
+      }
+
       models.push({
         ...preset,
         name: string(entry.name),
@@ -107,9 +171,11 @@ export function migrateAISettings(value: unknown): AISettingsData {
         model,
         baseUrl: string(entry.baseUrl),
         protocol,
-        supportsPdf: entry.provider === "orcarouter"
-          ? entry.supportsPdf === true
-          : modelSupportsPdf(entry.provider, model),
+        supportsPdf,
+        pdfMode,
+        ...(entryCapabilitySource
+          ? { capabilitySource: entryCapabilitySource }
+          : {}),
         ...(supportsAuthMethod(entry.provider, "oauth")
           ? {
               authMethod: isAuthMethod(entry.authMethod)
@@ -126,12 +192,20 @@ export function migrateAISettings(value: unknown): AISettingsData {
     }
     return migrateDeepSeekFlash({
       models,
-      textModelId:
-        models.find((model) => model.id === old.textModelId)?.id ?? null,
-      pdfModelId:
-        models.find(
-          (model) => model.id === old.pdfModelId && canModelParsePdf(model),
-        )?.id ?? null,
+      textModelId: isOfficialModelId(old.textModelId)
+        ? old.textModelId
+        : models.find((model) => model.id === old.textModelId)?.id ?? null,
+      pdfModelId: isOfficialModelId(old.pdfModelId)
+        ? old.pdfModelId
+        : models.find(
+            (model) => model.id === old.pdfModelId && canModelParsePdf(model),
+          )?.id ?? null,
+      ...(old.userExplicitTextUnassigned === true
+        ? { userExplicitTextUnassigned: true }
+        : {}),
+      ...(old.userExplicitPdfUnassigned === true
+        ? { userExplicitPdfUnassigned: true }
+        : {}),
     });
   }
 

@@ -92,7 +92,6 @@ export function AIAssistantWindow() {
     setMode,
     setJobDescription,
     setCustomInstruction,
-    syncResumeContext,
     cancelAnalysis,
     runAnalysis,
     setSuggestionStatus,
@@ -103,10 +102,6 @@ export function AIAssistantWindow() {
   const [manualDrafts, setManualDrafts] = useState<Record<string, string>>({});
   const [batchPreviewOpen, setBatchPreviewOpen] = useState(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    syncResumeContext(activeResume?.id ?? null);
-  }, [activeResume?.id, syncResumeContext]);
 
   useEffect(() => {
     if (isOpen && !aiConfig.officialAILoaded) {

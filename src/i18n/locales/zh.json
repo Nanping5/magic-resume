@@ -333,7 +333,7 @@
     },
     "settings": {
       "title": "设置",
-      "description": "管理系统外观偏好与本地简历数据存储备份。",
+      "description": "管理系统外观与语言偏好设置。",
       "appearance": {
         "title": "外观",
         "description": "选择你喜欢的浅色或深色界面风格。",
