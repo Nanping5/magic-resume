@@ -63,6 +63,11 @@ export function getRateLimitPolicies() {
       limit: readPositiveIntEnv("RATE_LIMIT_AI_MAX", 30),
       windowMs: readPositiveIntEnv("RATE_LIMIT_AI_WINDOW_MS", 60 * 1000),
     },
+    pdfExport: {
+      name: "api:pdf-export",
+      limit: readPositiveIntEnv("RATE_LIMIT_PDF_EXPORT_MAX", 20),
+      windowMs: readPositiveIntEnv("RATE_LIMIT_PDF_EXPORT_WINDOW_MS", 60 * 1000),
+    },
   } satisfies Record<string, RateLimitPolicy>;
 }
 

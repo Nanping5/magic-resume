@@ -338,7 +338,7 @@ const prepareLongPageCapture = async ({
     container.style.zIndex = "-1";
 
     const fontStyles = document.createElement("style");
-    fontStyles.textContent = await getFontFaceCss(selectedFontFamily);
+    fontStyles.textContent = await getFontFaceCss(selectedFontFamily, { inline: true });
     container.appendChild(fontStyles);
     container.appendChild(clonedElement);
     document.body.appendChild(container);
@@ -415,6 +415,180 @@ const getCanvasPngBlob = (canvas: HTMLCanvasElement) =>
     }
   });
 
+const getExportFontBaseUrl = (): string | undefined => {
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+
+  const { origin, protocol, hostname } = window.location;
+  if (protocol !== "http:" && protocol !== "https:") {
+    return undefined;
+  }
+
+  // Same-origin server endpoint (e.g. "/api/export-pdf") can always reach our origin.
+  if (PDF_EXPORT_CONFIG.SERVER_URL.startsWith("/")) {
+    return origin;
+  }
+
+  // Avoid passing non-routable LAN/private origins to a remote PDF service.
+  const isPrivateHost =
+    hostname.endsWith(".local") ||
+    /^10\./.test(hostname) ||
+    /^192\.168\./.test(hostname) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+
+  if (isPrivateHost) {
+    try {
+      const serverHostname = new URL(PDF_EXPORT_CONFIG.SERVER_URL).hostname;
+      if (serverHostname !== hostname) {
+        return undefined;
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  return origin;
+};
+
+const isValidPdfBlob = async (blob: Blob): Promise<boolean> => {
+  if (blob.size < 5) return false;
+  const header = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+  // "%PDF-"
+  return (
+    header[0] === 0x25 &&
+    header[1] === 0x50 &&
+    header[2] === 0x44 &&
+    header[3] === 0x46 &&
+    header[4] === 0x2d
+  );
+};
+
+const isValidPngBlob = async (blob: Blob): Promise<boolean> => {
+  if (blob.size < 8) return false;
+  const header = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+  // "\x89PNG\r\n\x1a\n"
+  return (
+    header[0] === 0x89 &&
+    header[1] === 0x50 &&
+    header[2] === 0x4e &&
+    header[3] === 0x47 &&
+    header[4] === 0x0d &&
+    header[5] === 0x0a &&
+    header[6] === 0x1a &&
+    header[7] === 0x0a
+  );
+};
+
+const buildServerExportPayload = async ({
+  elementId,
+  pagePadding,
+  fontFamily,
+  usePageMargins,
+}: {
+  elementId: string;
+  pagePadding: number;
+  fontFamily?: string;
+  usePageMargins: boolean;
+}) => {
+  const pdfElement = document.querySelector<HTMLElement>(`#${elementId}`);
+  if (!pdfElement) {
+    throw new Error(`PDF element #${elementId} not found`);
+  }
+
+  await waitForResumeAssets(pdfElement);
+  const clonedElement = cloneResumeForExport(pdfElement, usePageMargins);
+  const selectedFontFamily = normalizeFontFamily(fontFamily);
+  clonedElement.style.setProperty("box-sizing", "border-box");
+  clonedElement.style.setProperty("font-family", selectedFontFamily, "important");
+
+  hidePageBreakLines(clonedElement);
+  if (!usePageMargins) {
+    removeLongPageHeightConstraints(clonedElement);
+  }
+
+  const fontBaseUrl = getExportFontBaseUrl();
+  const [capturedStyles, fontFaceCss] = await Promise.all([
+    getOptimizedStyles(),
+    fontBaseUrl
+      ? getFontFaceCss(selectedFontFamily, { baseUrl: fontBaseUrl })
+      : getFontFaceCss(selectedFontFamily, { inline: true }),
+    optimizeImages(clonedElement),
+  ]);
+
+  const styles = `
+    ${fontFaceCss}
+    ${capturedStyles}
+    html, body { background: white !important; background-color: white !important; }
+    html, body, #${elementId} {
+      background: white !important;
+      background-color: white !important;
+      font-family: ${selectedFontFamily} !important;
+    }
+  `;
+
+  return {
+    content: clonedElement.outerHTML,
+    styles,
+    margin: pagePadding,
+  };
+};
+
+const requestServerExport = async ({
+  elementId,
+  pagePadding,
+  fontFamily,
+  format,
+}: {
+  elementId: string;
+  pagePadding: number;
+  fontFamily?: string;
+  format: "pdf" | "long-pdf" | "long-png";
+}): Promise<Blob> => {
+  if (!PDF_EXPORT_CONFIG.SERVER_URL) {
+    throw new Error("PDF export server URL is not configured");
+  }
+
+  const payload = await buildServerExportPayload({
+    elementId,
+    pagePadding,
+    fontFamily,
+    usePageMargins: format === "pdf",
+  });
+
+  const response = await fetch(PDF_EXPORT_CONFIG.SERVER_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ...payload,
+      format,
+    }),
+    mode: PDF_EXPORT_CONFIG.SERVER_URL.startsWith("/") ? "same-origin" : "cors",
+    signal: AbortSignal.timeout(PDF_EXPORT_CONFIG.TIMEOUT),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Export service failed: ${response.status}`);
+  }
+
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  const blob = await response.blob();
+
+  if (format === "long-png") {
+    if (!contentType.includes("image/png") || !(await isValidPngBlob(blob))) {
+      throw new Error("Export service returned invalid PNG data");
+    }
+  } else {
+    if (!contentType.includes("application/pdf") || !(await isValidPdfBlob(blob))) {
+      throw new Error("Export service returned invalid PDF data");
+    }
+  }
+
+  return blob;
+};
+
 export const exportToLongPagePdf = async ({
   elementId,
   title,
@@ -432,13 +606,30 @@ export const exportToLongPagePdf = async ({
   let canvas: HTMLCanvasElement | null = null;
 
   try {
+    const fileName = `${getSafeFileName(title)}.pdf`;
+
+    // Prefer native Chromium rendering for crisp fonts, exact bullets, and vector text.
+    try {
+      const blob = await requestServerExport({
+        elementId,
+        pagePadding,
+        fontFamily,
+        format: "long-pdf",
+      });
+      downloadBlob(blob, fileName);
+      if (successMessage) toast.success(successMessage);
+      console.log(`Total server long-page PDF export took ${performance.now() - exportStartTime}ms`);
+      return;
+    } catch (serverError) {
+      console.warn("Server long-page PDF export unavailable, falling back to html2canvas:", serverError);
+    }
+
     capture = await prepareLongPageCapture({
       elementId,
       pagePadding,
       fontFamily
     });
 
-    const fileName = `${getSafeFileName(title)}.pdf`;
     const [{ jsPDF }, renderedCanvas] = await Promise.all([
       import("jspdf"),
       renderLongPageCanvas(capture)
@@ -495,6 +686,24 @@ export const exportToLongPageImage = async ({
   let canvas: HTMLCanvasElement | null = null;
 
   try {
+    const fileName = `${getSafeFileName(title)}.png`;
+
+    // Prefer native Chromium screenshot for exact web font & layout fidelity.
+    try {
+      const blob = await requestServerExport({
+        elementId,
+        pagePadding,
+        fontFamily,
+        format: "long-png",
+      });
+      downloadBlob(blob, fileName);
+      if (successMessage) toast.success(successMessage);
+      console.log(`Total server long-page PNG export took ${performance.now() - exportStartTime}ms`);
+      return;
+    } catch (serverError) {
+      console.warn("Server long-page PNG export unavailable, falling back to html2canvas:", serverError);
+    }
+
     capture = await prepareLongPageCapture({
       elementId,
       pagePadding,
@@ -503,7 +712,6 @@ export const exportToLongPageImage = async ({
 
     canvas = await renderLongPageCanvas(capture);
     const blob = await getCanvasPngBlob(canvas);
-    const fileName = `${getSafeFileName(title)}.png`;
     downloadBlob(blob, fileName);
 
     if (successMessage) toast.success(successMessage);
@@ -523,37 +731,6 @@ export const exportToLongPageImage = async ({
   }
 };
 
-const getExportFontBaseUrl = (): string | undefined => {
-  if (typeof window === "undefined") {
-    return undefined;
-  }
-
-  const { origin, protocol, hostname } = window.location;
-  if (protocol !== "http:" && protocol !== "https:") {
-    return undefined;
-  }
-
-  // Avoid passing non-routable LAN/private origins to a remote PDF service.
-  const isPrivateHost =
-    hostname.endsWith(".local") ||
-    /^10\./.test(hostname) ||
-    /^192\.168\./.test(hostname) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
-
-  if (isPrivateHost) {
-    try {
-      const serverHostname = new URL(PDF_EXPORT_CONFIG.SERVER_URL).hostname;
-      if (serverHostname !== hostname) {
-        return undefined;
-      }
-    } catch {
-      return undefined;
-    }
-  }
-
-  return origin;
-};
-
 export const exportToPdf = async ({
   elementId,
   title,
@@ -568,60 +745,12 @@ export const exportToPdf = async ({
   onStart?.();
 
   try {
-    const pdfElement = document.querySelector<HTMLElement>(`#${elementId}`);
-    if (!pdfElement) {
-      throw new Error(`PDF element #${elementId} not found`);
-    }
-
-    await waitForResumeAssets(pdfElement);
-    const clonedElement = cloneResumeForExport(pdfElement, true);
-    const selectedFontFamily = normalizeFontFamily(fontFamily);
-    // 内层保留预览的 zoom 和排版宽度，仅把外层 padding 转为 PDF 页边距。
-    clonedElement.style.setProperty("box-sizing", "border-box");
-    clonedElement.style.setProperty("font-family", selectedFontFamily, "important");
-
-    hidePageBreakLines(clonedElement);
-
-    const fontBaseUrl = getExportFontBaseUrl();
-    const [capturedStyles, fontFaceCss] = await Promise.all([
-      getOptimizedStyles(),
-      fontBaseUrl
-        ? getFontFaceCss(selectedFontFamily, { baseUrl: fontBaseUrl })
-        : Promise.resolve(""),
-      optimizeImages(clonedElement)
-    ]);
-
-    // 注入 PdfExport.tsx 中的样式增强
-    const styles = `
-      ${fontFaceCss}
-      ${capturedStyles}
-      html, body { background: white !important; background-color: white !important; }
-      html, body, #${elementId} {
-        background: white !important;
-        background-color: white !important;
-        font-family: ${selectedFontFamily} !important;
-      }
-    `;
-
-    const response = await fetch(PDF_EXPORT_CONFIG.SERVER_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        content: clonedElement.outerHTML,
-        styles,
-        margin: pagePadding
-      }),
-      mode: "cors",
-      signal: AbortSignal.timeout(PDF_EXPORT_CONFIG.TIMEOUT)
+    const blob = await requestServerExport({
+      elementId,
+      pagePadding,
+      fontFamily,
+      format: "pdf",
     });
-
-    if (!response.ok) {
-      throw new Error(`PDF generation failed: ${response.status}`);
-    }
-
-    const blob = await response.blob();
     const fileName = `${getSafeFileName(title)}.pdf`;
     downloadBlob(blob, fileName);
 

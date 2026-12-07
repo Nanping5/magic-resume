@@ -18,7 +18,7 @@ export const DEFAULT_FIELD_ORDER: BasicFieldType[] = [
 ];
 
 export const PDF_EXPORT_CONFIG = {
-  SERVER_URL: "",
+  SERVER_URL: "/api/export-pdf",
   TIMEOUT: 45000,
   MAX_RETRY: 2,
   MAX_CONTENT_SIZE: 5 * 1024 * 1024
