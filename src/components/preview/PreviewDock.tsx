@@ -269,40 +269,42 @@ const PreviewDock = ({
               <div className="relative flex items-center justify-center">
                 <AnimatePresence>
                   {showSidebarGuide && (
-                    <motion.div
-                      role="dialog"
-                      aria-label={t("sidebarGuide.title")}
-                      initial={{ opacity: 0, x: 8, scale: 0.96 }}
-                      animate={{ opacity: 1, x: 0, scale: 1 }}
-                      exit={{ opacity: 0, x: 6, scale: 0.96 }}
-                      transition={{ duration: 0.2 }}
-                      className="absolute right-[calc(100%+16px)] top-1/2 -translate-y-1/2 z-[55] w-64 rounded-xl border border-primary/25 bg-popover/98 text-popover-foreground p-3.5 shadow-xl backdrop-blur-md"
-                    >
-                      {/* Pointer arrow directed right toward the Sidebar toggle button */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rotate-45 border-r border-t border-primary/25 bg-popover"
-                      />
-                      <div className="relative space-y-2">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                          <LayoutPanelLeft className="h-3.5 w-3.5 text-primary shrink-0" />
-                          <span>{t("sidebarGuide.title")}</span>
+                    <div className="absolute right-[calc(100%+16px)] top-1/2 -translate-y-1/2 z-[55]">
+                      <motion.div
+                        role="dialog"
+                        aria-label={t("sidebarGuide.title")}
+                        initial={{ opacity: 0, x: 8, scale: 0.96 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        exit={{ opacity: 0, x: 6, scale: 0.96 }}
+                        transition={{ duration: 0.2 }}
+                        className="relative w-64 rounded-xl border border-border bg-white dark:bg-zinc-900 text-popover-foreground p-3.5 shadow-xl"
+                      >
+                        {/* Pointer arrow directed right toward the Sidebar toggle button */}
+                        <div
+                          aria-hidden="true"
+                          className="absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rotate-45 border-r border-t border-border bg-white dark:bg-zinc-900"
+                        />
+                        <div className="relative space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <LayoutPanelLeft className="h-3.5 w-3.5 text-primary shrink-0" />
+                            <span>{t("sidebarGuide.title")}</span>
+                          </div>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {t("sidebarGuide.description")}
+                          </p>
+                          <div className="flex items-center justify-end pt-0.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 px-3 text-xs font-medium"
+                              onClick={handleDismissSidebarGuide}
+                            >
+                              {t("sidebarGuide.dismiss")}
+                            </Button>
+                          </div>
                         </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          {t("sidebarGuide.description")}
-                        </p>
-                        <div className="flex items-center justify-end pt-0.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="h-7 px-3 text-xs font-medium"
-                            onClick={handleDismissSidebarGuide}
-                          >
-                            {t("sidebarGuide.dismiss")}
-                          </Button>
-                        </div>
-                      </div>
-                    </motion.div>
+                      </motion.div>
+                    </div>
                   )}
                 </AnimatePresence>
                 <DockIcon>
