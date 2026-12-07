@@ -652,7 +652,7 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
 
       const historyKey = getHistoryKey(data, options);
       const shouldPushHistory =
-        !!historyKey && shouldPushHistoryEntry(resumeId, historyKey);
+        !!historyKey && shouldPushHistoryEntry(resumeId, historyKey, options);
       const shouldClearFuture = !!historyKey;
       const updatedResume = {
         ...resume,

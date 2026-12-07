@@ -1531,6 +1531,13 @@
       "timeout": "The AI request timed out. Please retry or shorten the input.",
       "invalidOutput": "The AI returned an unexpected format. Please retry.",
       "networkError": "Network error while contacting the AI service. Please retry.",
+      "quotaExceeded": "Your daily Official Free AI quota (2M input tokens) is used up. Try again tomorrow or use your own API.",
+      "globalQuotaExceeded": "Official Free AI has reached today's total capacity. Try later or use your own API.",
+      "unauthorized": "Your session expired. Please sign in again to use the AI Assistant.",
+      "invalidEndpoint": "The model endpoint is invalid or not allowed. Check the Base URL.",
+      "modelOrEndpointError": "The model or endpoint rejected this request. Check model ID, Base URL and protocol.",
+      "refused": "The model declined this content. Adjust it or use another model.",
+      "truncatedOutput": "The model output was incomplete. Shorten the input and retry.",
       "generic": "AI analysis failed. Please verify your model settings and retry."
     }
   },

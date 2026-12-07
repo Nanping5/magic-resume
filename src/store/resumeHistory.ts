@@ -7,6 +7,7 @@ const HISTORY_GROUP_WINDOW_MS = 1000;
 
 export interface UpdateResumeOptions {
   recordHistory?: boolean;
+  splitHistoryGroup?: boolean;
 }
 
 interface HistoryGroup {
@@ -44,11 +45,13 @@ export const getHistoryKey = (
 
 export const shouldPushHistoryEntry = (
   resumeId: string,
-  historyKey: string
+  historyKey: string,
+  options?: UpdateResumeOptions
 ) => {
   const now = Date.now();
   const lastGroup = lastHistoryGroups.get(resumeId);
   const shouldPush =
+    Boolean(options?.splitHistoryGroup) ||
     !lastGroup ||
     lastGroup.key !== historyKey ||
     now - lastGroup.timestamp > HISTORY_GROUP_WINDOW_MS;

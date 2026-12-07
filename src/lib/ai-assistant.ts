@@ -87,12 +87,12 @@ export const RESUME_SKILL_IDS: readonly ResumeSkillId[] = [
 export function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
-    .replace(/&#x27;/gi, "'");
+    .replace(/&#x27;/gi, "'")
+    .replace(/&amp;/gi, "&");
 }
 
 export function escapeHtml(input: string): string {
@@ -104,13 +104,54 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function sanitizeLinkUrl(raw: string): string | null {
+  const trimmed = decodeHtmlEntities(raw).trim();
+  if (!trimmed || /[\s<>"']/.test(trimmed)) return null;
+  if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Convert Tiptap/rich-text HTML into clean, readable plain text preserving
- * bullet points and paragraph breaks for LLM analysis and diff display.
+ * ordered/unordered bullets, links, and paragraph breaks for LLM analysis.
  */
 export function htmlToPlainText(html: string | undefined | null): string {
   if (!html) return "";
-  const normalized = html
+  const withLinks = html.replace(
+    /<a\b[^>]*\bhref=(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
+    (_full, dq: string | undefined, sq: string | undefined, inner: string) => {
+      const safeHref = sanitizeLinkUrl(dq ?? sq ?? "");
+      const innerText = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!safeHref) return innerText;
+      if (!innerText || innerText === safeHref) return safeHref;
+      return `[${innerText}](${safeHref})`;
+    }
+  );
+
+  const withOrderedLists = withLinks.replace(
+    /<ol\b[^>]*>([\s\S]*?)<\/ol>/gi,
+    (_full, inner: string) => {
+      let index = 1;
+      return inner.replace(
+        /<li\b[^>]*>([\s\S]*?)<\/li>/gi,
+        (_liFull, liBody: string) => `\n${index++}. ${liBody}\n`
+      );
+    }
+  );
+
+  const normalized = withOrderedLists
     .replace(/\r\n/g, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/li>\s*<li[^>]*>/gi, "\n- ")
@@ -127,10 +168,32 @@ export function htmlToPlainText(html: string | undefined | null): string {
     .trim();
 }
 
+function formatBoldText(text: string): string {
+  return escapeHtml(text).replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+}
+
 function formatInlineText(text: string): string {
-  const escaped = escapeHtml(text);
-  // Allow clean **bold** emphasis produced by the assistant without permitting raw HTML injection
-  return escaped.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+  const linkPattern = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+  let result = "";
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = linkPattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      result += formatBoldText(text.slice(lastIndex, match.index));
+    }
+    const label = match[1];
+    const safeUrl = sanitizeLinkUrl(match[2]);
+    if (safeUrl) {
+      result += `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${formatBoldText(label)}</a>`;
+    } else {
+      result += formatBoldText(match[0]);
+    }
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    result += formatBoldText(text.slice(lastIndex));
+  }
+  return result;
 }
 
 /**
@@ -145,6 +208,8 @@ export function normalizeAssistantValue(
   if (fieldType === "text") {
     return trimmed
       .replace(/^[-*•]\s+/, "")
+      .replace(/^\d+[.)]\s+/, "")
+      .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, "$1")
       .replace(/\*\*([^*]+?)\*\*/g, "$1")
       .replace(/\s*\n+\s*/g, " ")
       .trim();
@@ -159,22 +224,39 @@ export function normalizeAssistantValue(
     return "";
   }
 
-  const bulletPattern = /^(?:[-*•▪●]|(?:\d+[.)]))\s+/;
+  const unorderedPattern = /^[-*•▪●]\s+/;
+  const orderedPattern = /^\d+[.)]\s+/;
   const blocks: string[] = [];
+  let currentListType: "ul" | "ol" | null = null;
   let currentListItems: string[] = [];
 
   const flushList = () => {
-    if (currentListItems.length > 0) {
+    if (currentListItems.length > 0 && currentListType) {
+      const tag = currentListType;
       blocks.push(
-        `<ul>${currentListItems.map((item) => `<li><p>${formatInlineText(item)}</p></li>`).join("")}</ul>`
+        `<${tag}>${currentListItems.map((item) => `<li><p>${formatInlineText(item)}</p></li>`).join("")}</${tag}>`
       );
       currentListItems = [];
+      currentListType = null;
     }
   };
 
   for (const line of lines) {
-    if (bulletPattern.test(line)) {
-      const cleaned = line.replace(bulletPattern, "").trim();
+    if (unorderedPattern.test(line)) {
+      if (currentListType && currentListType !== "ul") {
+        flushList();
+      }
+      currentListType = "ul";
+      const cleaned = line.replace(unorderedPattern, "").trim();
+      if (cleaned) {
+        currentListItems.push(cleaned);
+      }
+    } else if (orderedPattern.test(line)) {
+      if (currentListType && currentListType !== "ol") {
+        flushList();
+      }
+      currentListType = "ol";
+      const cleaned = line.replace(orderedPattern, "").trim();
       if (cleaned) {
         currentListItems.push(cleaned);
       }
@@ -206,6 +288,13 @@ export function extractEditableResumeUnits(
   if (!resume) return [];
 
   const sectionTitles = getSectionTitleMap(resume);
+  const disabledSections = new Set(
+    (resume.menuSections || [])
+      .filter((section) => section.enabled === false)
+      .map((section) => section.id)
+  );
+  const isSectionEnabled = (sectionId: string) =>
+    !disabledSections.has(sectionId);
   const units: EditableResumeUnit[] = [];
 
   const pushUnit = (
@@ -216,6 +305,7 @@ export function extractEditableResumeUnits(
     fieldType: "text" | "html",
     rawValue: string | undefined | null
   ) => {
+    if (!isSectionEnabled(sectionId)) return;
     const raw = typeof rawValue === "string" ? rawValue : "";
     const plain =
       fieldType === "html" ? htmlToPlainText(raw) : raw.trim();

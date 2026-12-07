@@ -425,3 +425,17 @@ test("sidebar onboarding guide shows once per resume and reappears only for new 
   assert.equal(shouldShowSidebarGuide("resume-B", storage), false);
   assert.equal(shouldShowSidebarGuide("resume-A", storage), false);
 });
+
+test("P2: entity decoding order, links/ordered lists preserved, disabled sections skipped", () => {
+  assert.equal(htmlToPlainText("<p>&amp;lt;b&amp;gt;</p>"), "&lt;b&gt;");
+  const plain = htmlToPlainText('<ol><li><p>one</p></li><li><p>two</p></li></ol>');
+  assert.equal(plain, "1. one\n2. two");
+  assert.equal(htmlToPlainText('<p><a href="https://a.com/x">site</a></p>'), "[site](https://a.com/x)");
+  const html = normalizeAssistantValue("1. a\n2. b\n[x](https://a.com) [bad](javascript:alert(1))", "html");
+  assert.ok(html.startsWith("<ol>"));
+  assert.ok(html.includes('<a href="https://a.com/"'));
+  assert.ok(!html.includes("<a href=\"javascript"));
+  const r = makeSampleResume();
+  r.menuSections = r.menuSections.map((s) => (s.id === "skills" ? { ...s, enabled: false } : s));
+  assert.ok(!extractEditableResumeUnits(r).some((u) => u.sectionId === "skills"));
+});

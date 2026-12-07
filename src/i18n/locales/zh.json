@@ -1533,6 +1533,13 @@
       "timeout": "AI 响应超时，请稍后重试或适当精简输入内容。",
       "invalidOutput": "AI 返回结果格式异常，请点击重试。",
       "networkError": "网络连接异常，无法请求 AI 服务，请检查网络或配置后重试。",
+      "quotaExceeded": "今日官方免费 AI 额度（200 万输入 token）已用完，请明天再试或配置自己的 API。",
+      "globalQuotaExceeded": "官方免费 AI 今日总额度已用尽，请稍后再试或配置自己的 API。",
+      "unauthorized": "登录已失效，请重新登录后再使用 AI 助手。",
+      "invalidEndpoint": "模型接口地址不合法或不被允许，请检查 Base URL。",
+      "modelOrEndpointError": "模型或接口不支持此请求，请核对模型 ID、Base URL 与接口类型。",
+      "refused": "模型拒绝处理该内容，请调整内容或更换模型。",
+      "truncatedOutput": "模型输出未完成，请精简内容后重试。",
       "generic": "AI 分析请求失败，请检查模型配置后重试。"
     }
   },

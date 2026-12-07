@@ -154,7 +154,7 @@ export function AIAssistantWindow() {
       toast.error(t("toast.targetMissing"));
       return;
     }
-    updateResume(activeResume.id, patch);
+    updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     setSuggestionStatus(suggestion.id, "accepted");
     setManualOpenIds((prev) => ({ ...prev, [suggestion.id]: false }));
     toast.success(t("toast.appliedSingle"));
@@ -170,16 +170,14 @@ export function AIAssistantWindow() {
   };
 
   const handleToggleManualEdit = (suggestion: AssistantSuggestion) => {
-    setManualOpenIds((prev) => {
-      const nextOpen = !prev[suggestion.id];
-      if (nextOpen && manualDrafts[suggestion.id] === undefined) {
-        setManualDrafts((drafts) => ({
-          ...drafts,
-          [suggestion.id]: suggestion.suggestedText,
-        }));
-      }
-      return { ...prev, [suggestion.id]: nextOpen };
-    });
+    const nextOpen = !manualOpenIds[suggestion.id];
+    if (nextOpen && manualDrafts[suggestion.id] === undefined) {
+      setManualDrafts((drafts) => ({
+        ...drafts,
+        [suggestion.id]: suggestion.suggestedText,
+      }));
+    }
+    setManualOpenIds((prev) => ({ ...prev, [suggestion.id]: nextOpen }));
   };
 
   const handleCopySuggestion = async (text: string) => {
@@ -221,7 +219,7 @@ export function AIAssistantWindow() {
       return;
     }
 
-    updateResume(activeResume.id, patch);
+    updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     markSuggestionsStatus(appliedIds, "accepted");
     setBatchPreviewOpen(false);
     toast.success(t("toast.appliedBatch", { count: appliedIds.length }));
@@ -245,6 +243,20 @@ export function AIAssistantWindow() {
         return t("errors.invalidOutput");
       case "networkError":
         return t("errors.networkError");
+      case "quotaExceeded":
+        return t("errors.quotaExceeded");
+      case "globalQuotaExceeded":
+        return t("errors.globalQuotaExceeded");
+      case "unauthorized":
+        return t("errors.unauthorized");
+      case "invalidEndpoint":
+        return t("errors.invalidEndpoint");
+      case "modelOrEndpointError":
+        return t("errors.modelOrEndpointError");
+      case "refused":
+        return t("errors.refused");
+      case "truncatedOutput":
+        return t("errors.truncatedOutput");
       default:
         return fallback || t("errors.generic");
     }
@@ -269,7 +281,7 @@ export function AIAssistantWindow() {
           side="right"
           onInteractOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
-          className="z-[60] w-[95vw] sm:w-[520px] sm:max-w-[540px] p-0 flex flex-col border-l border-border/80 shadow-2xl bg-background"
+          className="z-[45] w-[95vw] sm:w-[520px] sm:max-w-[540px] p-0 flex flex-col border-l border-border/80 shadow-2xl bg-background"
         >
           {/* Header */}
           <SheetHeader className="px-5 py-4 border-b border-border/70 shrink-0 space-y-1 text-left">

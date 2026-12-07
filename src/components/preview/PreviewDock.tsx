@@ -99,8 +99,22 @@ const PreviewDock = ({
   const [isCopying, setIsCopying] = useState(false);
 
   useEffect(() => {
-    setShowSidebarGuide(shouldShowSidebarGuide(activeResumeId));
-  }, [activeResumeId]);
+    setShowSidebarGuide(
+      shouldShowSidebarGuide(activeResumeId) && sidePanelCollapsed
+    );
+  }, [activeResumeId, sidePanelCollapsed]);
+
+  useEffect(() => {
+    if (!showSidebarGuide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        dismissSidebarGuide(activeResumeId);
+        setShowSidebarGuide(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showSidebarGuide, activeResumeId]);
 
   const handleDismissSidebarGuide = useCallback(() => {
     dismissSidebarGuide(activeResumeId);
@@ -324,7 +338,10 @@ const PreviewDock = ({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        onClick={toggleSidePanel}
+                        onClick={() => {
+                          if (showSidebarGuide) handleDismissSidebarGuide();
+                          toggleSidePanel();
+                        }}
                         className={cn(
                           "flex h-[30px] w-[30px] items-center justify-center rounded-sm transition-all",
                           "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
@@ -342,7 +359,11 @@ const PreviewDock = ({
                         {!sidePanelCollapsed && <PanelRightOpen size={20} />}
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent side="left" sideOffset={10}>
+                    <TooltipContent
+                      side="left"
+                      sideOffset={10}
+                      className={cn(showSidebarGuide && "hidden")}
+                    >
                       <p>
                         {sidePanelCollapsed
                           ? t("sidePanel.expand")

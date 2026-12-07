@@ -208,7 +208,8 @@ export const ResumeWorkbench = () => {
         let data;
         if (pdfMode === "native") {
             const pdfData = await readPdfAsDataUrl(file);
-            if (pdfData.length <= MAX_PDF_REQUEST_BYTES) {
+            // Reserve room for the JSON wrapper (connection, file name, field names)
+            if (pdfData.length + 8192 <= MAX_PDF_REQUEST_BYTES) {
                 data = await requestNativePdfImport(
                     toAIConnection(pdfConnection),
                     pdfData,

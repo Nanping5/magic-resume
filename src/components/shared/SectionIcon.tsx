@@ -55,12 +55,12 @@ const ICON_BY_KEY: Record<string, LucideIcon> = {
 
 function resolveSectionIcon(icon?: string, sectionId?: string): LucideIcon {
   const normalizedIcon = icon?.trim();
-  if (normalizedIcon && ICON_BY_KEY[normalizedIcon]) {
+  if (normalizedIcon && Object.hasOwn(ICON_BY_KEY, normalizedIcon)) {
     return ICON_BY_KEY[normalizedIcon];
   }
   const normalizedSection = sectionId?.trim();
   if (normalizedSection) {
-    if (ICON_BY_KEY[normalizedSection]) {
+    if (Object.hasOwn(ICON_BY_KEY, normalizedSection)) {
       return ICON_BY_KEY[normalizedSection];
     }
     if (normalizedSection.startsWith("custom")) {

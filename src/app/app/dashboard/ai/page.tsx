@@ -358,6 +358,8 @@ export default function AISettingsPage() {
   }, [provider, orcaConnect.reset]);
   const fetchingModels = provider === "orcarouter" ? orca.loading : fetchingOtherModels;
   const [modelListOpen, setModelListOpen] = useState(false);
+  const customAddRevision = useRef(0);
+  const customAddController = useRef<AbortController | null>(null);
   const modelFetchRevision = useRef(0);
   const modelFetchController = useRef<AbortController | null>(null);
 
@@ -449,6 +451,10 @@ export default function AISettingsPage() {
       : getProviderBaseUrl(provider);
 
   useEffect(() => {
+    customAddRevision.current += 1;
+    customAddController.current?.abort();
+    customAddController.current = null;
+    setAddingCustomModel(false);
     modelFetchRevision.current += 1;
     modelFetchController.current?.abort();
     modelFetchController.current = null;
@@ -581,6 +587,10 @@ export default function AISettingsPage() {
     let supportsPdf: boolean;
     let pdfMode: PdfSupportMode;
     let capabilitySource: ModelCapabilitySource;
+    customAddController.current?.abort();
+    const addController = new AbortController();
+    customAddController.current = addController;
+    const addRevision = ++customAddRevision.current;
 
     if (typeof item !== "string" && item.pdfMode && item.capabilitySource) {
       pdfMode = item.pdfMode;
@@ -591,7 +601,9 @@ export default function AISettingsPage() {
       try {
         const response = await fetch("/api/model-capabilities", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
+          signal: addController.signal,
           body: JSON.stringify({ provider, protocol, model: modelId }),
         });
         if (response.ok) {
@@ -613,8 +625,10 @@ export default function AISettingsPage() {
         pdfMode = supportsPdf ? "image" : "none";
         capabilitySource = supportsPdf ? "heuristic" : "unknown";
       } finally {
-        setAddingCustomModel(false);
+        if (addRevision === customAddRevision.current) setAddingCustomModel(false);
       }
+      // Provider/key changed or a newer add started while detecting: discard
+      if (addRevision !== customAddRevision.current || addController.signal.aborted) return;
     }
 
     saveModel({
