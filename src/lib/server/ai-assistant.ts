@@ -290,9 +290,10 @@ export async function handleAIAssistantRequest(
     };
 
     const estimatedTokens = estimateInputTokens(generationInput);
-    if (isOfficial && authUserId) {
-      assertOfficialAIQuota(authUserId, estimatedTokens);
-    }
+    const quotaStatus =
+      isOfficial && authUserId
+        ? assertOfficialAIQuota(authUserId, estimatedTokens)
+        : null;
 
     const abort = new AbortController();
     const signal = combineAbortSignals([
@@ -316,7 +317,11 @@ export async function handleAIAssistantRequest(
       if (isOfficial && authUserId) {
         recordOfficialAIUsage(
           authUserId,
-          extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens)
+          extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens),
+          {
+            dateUtc: quotaStatus?.dateUtc,
+            reservedInputTokens: estimatedTokens,
+          }
         );
       }
     }

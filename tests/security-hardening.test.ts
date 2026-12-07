@@ -69,6 +69,8 @@ afterEach(() => {
   delete process.env.OFFICIAL_AI_CONFIG_PATH;
   delete process.env.OFFICIAL_AI_ENABLED;
   delete process.env.OFFICIAL_AI_API_KEY;
+  delete process.env.OFFICIAL_AI_USER_DAILY_INPUT_TOKENS;
+  delete process.env.OFFICIAL_AI_GLOBAL_DAILY_INPUT_TOKENS;
   delete process.env.RATE_LIMIT_LOGIN_USER_MAX;
   if (tempDir) {
     rmSync(tempDir, { recursive: true, force: true });
@@ -386,6 +388,51 @@ test("Official AI enforces 2M daily input token quota including cached tokens an
   );
   assert.equal(limitedResp.status, 429);
   assert.equal(((await limitedResp.json()) as { code: string }).code, "quotaExceeded");
+});
+
+test("Official AI quota reservations are atomic and settle to actual usage", () => {
+  const nowMs = Date.UTC(2026, 11, 8, 12, 0, 0);
+  process.env.OFFICIAL_AI_USER_DAILY_INPUT_TOKENS = "100";
+
+  const reservation = assertOfficialAIQuota("reserved-user", 60, { nowMs });
+  assert.equal(reservation.userUsed, 60);
+  assert.equal(reservation.userRemaining, 40);
+
+  // A concurrent request cannot spend the same remaining budget while the
+  // first request is still in flight.
+  assert.throws(
+    () => assertOfficialAIQuota("reserved-user", 60, { nowMs }),
+    /quotaExceeded/
+  );
+  assert.equal(getOfficialAIQuotaStatus("reserved-user", { nowMs }).userUsed, 60);
+
+  // Actual upstream usage replaces the conservative reservation rather than
+  // being added on top of it.
+  recordOfficialAIUsage(
+    "reserved-user",
+    {
+      inputTokens: 25,
+      cachedInputTokens: 15,
+      totalInputTokens: 40,
+    },
+    {
+      nowMs,
+      dateUtc: reservation.dateUtc,
+      reservedInputTokens: 60,
+    }
+  );
+  const settled = getOfficialAIQuotaStatus("reserved-user", { nowMs });
+  assert.equal(settled.userUsed, 40);
+  assert.equal(settled.userRemaining, 60);
+
+  // The global cap uses the same transactional reservation path.
+  process.env.OFFICIAL_AI_USER_DAILY_INPUT_TOKENS = "1000";
+  process.env.OFFICIAL_AI_GLOBAL_DAILY_INPUT_TOKENS = "100";
+  assertOfficialAIQuota("global-user-a", 60, { nowMs: nowMs + 1 });
+  assert.throws(
+    () => assertOfficialAIQuota("global-user-b", 60, { nowMs: nowMs + 1 }),
+    /globalQuotaExceeded/
+  );
 });
 
 test("sanitizeRedirectPath rejects backslash open redirects", () => {

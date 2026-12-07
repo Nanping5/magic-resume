@@ -21,6 +21,12 @@ export interface QuotaStatus {
   globalLimit: number;
 }
 
+export interface OfficialAIUsageRecordOptions {
+  nowMs?: number;
+  dateUtc?: string;
+  reservedInputTokens?: number;
+}
+
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
@@ -193,46 +199,106 @@ export function assertOfficialAIQuota(
   estimatedInputTokens: number,
   options?: { nowMs?: number }
 ): QuotaStatus {
-  const status = getOfficialAIQuotaStatus(userId, options);
+  const db = getDb();
+  const now = options?.nowMs ?? Date.now();
+  const dateUtc = getUtcDateKey(now);
+  const userLimit = getOfficialAIUserDailyTokenLimit();
+  const globalLimit = getOfficialAIGlobalDailyTokenLimit();
   const incoming = Math.max(1, Math.floor(estimatedInputTokens));
+  const updatedAt = new Date(now).toISOString();
 
-  if (status.userUsed + incoming > status.userLimit) {
-    throw new ResumeImportError("quotaExceeded", 429);
+  // Reserve the estimated input budget atomically before contacting the
+  // upstream. A check followed by a later write lets concurrent requests all
+  // observe the same remaining quota and overshoot both user/global caps.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const userRow = db
+      .prepare(
+        "SELECT total_input_tokens FROM ai_usage_daily WHERE user_id = ? AND date_utc = ?"
+      )
+      .get(userId, dateUtc) as { total_input_tokens: number } | undefined;
+    const globalRow = db
+      .prepare(
+        "SELECT COALESCE(SUM(total_input_tokens), 0) AS total FROM ai_usage_daily WHERE date_utc = ?"
+      )
+      .get(dateUtc) as { total: number } | undefined;
+
+    const userUsed = Number(userRow?.total_input_tokens ?? 0);
+    const globalUsed = Number(globalRow?.total ?? 0);
+    if (userUsed + incoming > userLimit) {
+      throw new ResumeImportError("quotaExceeded", 429);
+    }
+    if (globalUsed + incoming > globalLimit) {
+      throw new ResumeImportError("globalQuotaExceeded", 429);
+    }
+
+    db.prepare(
+      `INSERT INTO ai_usage_daily (
+        user_id, date_utc, input_tokens, cached_input_tokens, total_input_tokens, request_count, updated_at
+      ) VALUES (?, ?, ?, 0, ?, 0, ?)
+      ON CONFLICT(user_id, date_utc) DO UPDATE SET
+        input_tokens = ai_usage_daily.input_tokens + excluded.input_tokens,
+        total_input_tokens = ai_usage_daily.total_input_tokens + excluded.total_input_tokens,
+        updated_at = excluded.updated_at`
+    ).run(userId, dateUtc, incoming, incoming, updatedAt);
+    db.exec("COMMIT");
+
+    return {
+      dateUtc,
+      userUsed: userUsed + incoming,
+      userLimit,
+      userRemaining: Math.max(0, userLimit - userUsed - incoming),
+      globalUsed: globalUsed + incoming,
+      globalLimit,
+    };
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Preserve the original quota/database error.
+    }
+    throw error;
   }
-
-  if (status.globalUsed + incoming > status.globalLimit) {
-    throw new ResumeImportError("globalQuotaExceeded", 429);
-  }
-
-  return status;
 }
 
 export function recordOfficialAIUsage(
   userId: string,
   usage: InputTokenUsage,
-  options?: { nowMs?: number }
+  options?: OfficialAIUsageRecordOptions
 ): void {
   const db = getDb();
   const now = options?.nowMs ?? Date.now();
-  const dateUtc = getUtcDateKey(now);
+  const dateUtc = options?.dateUtc ?? getUtcDateKey(now);
   const updatedAt = new Date(now).toISOString();
+  const reservedInputTokens = Math.max(
+    0,
+    Math.floor(options?.reservedInputTokens ?? 0)
+  );
+  const inputTokens = Math.max(0, Math.floor(usage.inputTokens));
+  const cachedInputTokens = Math.max(0, Math.floor(usage.cachedInputTokens));
+  const totalInputTokens = Math.max(0, Math.floor(usage.totalInputTokens));
 
+  // `assertOfficialAIQuota` stores a conservative estimate in `input_tokens`
+  // and `total_input_tokens`. Replace that reservation with the real usage
+  // instead of charging both values.
   db.prepare(
     `INSERT INTO ai_usage_daily (
       user_id, date_utc, input_tokens, cached_input_tokens, total_input_tokens, request_count, updated_at
     ) VALUES (?, ?, ?, ?, ?, 1, ?)
     ON CONFLICT(user_id, date_utc) DO UPDATE SET
-      input_tokens = ai_usage_daily.input_tokens + excluded.input_tokens,
+      input_tokens = ai_usage_daily.input_tokens + excluded.input_tokens - ?,
       cached_input_tokens = ai_usage_daily.cached_input_tokens + excluded.cached_input_tokens,
-      total_input_tokens = ai_usage_daily.total_input_tokens + excluded.total_input_tokens,
+      total_input_tokens = ai_usage_daily.total_input_tokens + excluded.total_input_tokens - ?,
       request_count = ai_usage_daily.request_count + 1,
       updated_at = excluded.updated_at`
   ).run(
     userId,
     dateUtc,
-    Math.max(0, Math.floor(usage.inputTokens)),
-    Math.max(0, Math.floor(usage.cachedInputTokens)),
-    Math.max(0, Math.floor(usage.totalInputTokens)),
-    updatedAt
+    inputTokens,
+    cachedInputTokens,
+    totalInputTokens,
+    updatedAt,
+    reservedInputTokens,
+    reservedInputTokens,
   );
 }

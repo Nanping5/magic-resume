@@ -158,9 +158,10 @@ export async function handleResumeImport(
     const input = validateImportInput(rawBody);
     const genInput = generationInput(input);
     const estimatedTokens = estimateInputTokens(genInput);
-    if (isOfficial && authUserId) {
-      assertOfficialAIQuota(authUserId, estimatedTokens);
-    }
+    const quotaStatus =
+      isOfficial && authUserId
+        ? assertOfficialAIQuota(authUserId, estimatedTokens)
+        : null;
 
     const response = await fetchAI(input, genInput, combineAbortSignals([
       request.signal,
@@ -180,7 +181,11 @@ export async function handleResumeImport(
       if (isOfficial && authUserId) {
         recordOfficialAIUsage(
           authUserId,
-          extractInputTokenUsage(input.protocol, payloadJson, estimatedTokens)
+          extractInputTokenUsage(input.protocol, payloadJson, estimatedTokens),
+          {
+            dateUtc: quotaStatus?.dateUtc,
+            reservedInputTokens: estimatedTokens,
+          }
         );
       }
     }
