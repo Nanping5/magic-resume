@@ -2,9 +2,11 @@ import SectionIcon from "@/components/shared/SectionIcon";
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { FileText, Palette, Eye } from "lucide-react";
+import { FileText, Palette, Eye, Loader2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useResumeStore } from "@/store/useResumeStore";
+import { useAIAssistantStore } from "@/store/useAIAssistantStore";
+import { useTranslations } from "@/i18n/compat/client";
 import { EditPanel } from "@/components/editor/EditPanel";
 import { SidePanel } from "@/components/editor/SidePanel";
 import PreviewPanel from "@/components/preview";
@@ -13,6 +15,7 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 type TabType = "content" | "style" | "preview";
 
 export function MobileWorkbench() {
+  const t = useTranslations("aiAssistant");
   const [activeTab, setActiveTab] = useState<TabType>("content");
   const [exportPreviewNeeded, setExportPreviewNeeded] = useState(false);
   const activeSection = useResumeStore(
@@ -22,6 +25,13 @@ export function MobileWorkbench() {
     (state) => state.activeResume?.menuSections
   );
   const setActiveSection = useResumeStore((state) => state.setActiveSection);
+  const isAssistantOpen = useAIAssistantStore((state) => state.isOpen);
+  const isAnalyzing = useAIAssistantStore((state) => state.isAnalyzing);
+  const pendingSuggestionsCount = useAIAssistantStore(
+    (state) =>
+      state.result?.suggestions.filter((s) => s.status === "pending").length ?? 0
+  );
+  const toggleAssistant = useAIAssistantStore((state) => state.toggleAssistant);
 
   useEffect(() => {
     const handleExportDialogChange = (event: Event) => {
@@ -180,6 +190,43 @@ export function MobileWorkbench() {
           {renderNavItem("content", <FileText className="w-5 h-5" />, "内容")}
           {renderNavItem("style", <Palette className="w-5 h-5" />, "样式")}
           {renderNavItem("preview", <Eye className="w-5 h-5" />, "预览")}
+          <button
+            type="button"
+            onClick={toggleAssistant}
+            aria-label={t("tooltip")}
+            className={cn(
+              "relative flex flex-1 flex-col items-center justify-center px-4 py-2 transition-colors",
+              isAssistantOpen
+                ? "text-primary"
+                : "text-muted-foreground hover:text-primary/80"
+            )}
+          >
+            <div
+              className={cn(
+                "relative mb-1",
+                isAssistantOpen && "scale-110 duration-200"
+              )}
+            >
+              {isAnalyzing ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Sparkles className="h-5 w-5" />
+              )}
+              {pendingSuggestionsCount > 0 && !isAssistantOpen && (
+                <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 ring-1 ring-background" />
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] font-medium">AI</span>
+            {isAssistantOpen && (
+              <motion.div
+                layoutId="mobile-ai-indicator"
+                className="absolute top-0 h-1 w-12 rounded-b-full bg-primary"
+              />
+            )}
+          </button>
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations, useLocale } from "@/i18n/compat/client";
 import { useRouter } from "@/lib/navigation";
-import { Plus, Cloud, Loader2 } from "lucide-react";
+import { AlertTriangle, Cloud, Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useShallow } from "zustand/react/shallow";
 import { useResumeStore } from "@/store/useResumeStore";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import { DEFAULT_TEMPLATES } from "@/config";
 import { CreateResumeModal } from "./CreateResumeModal";
 import { ImportResumeDialog } from "./ImportResumeDialog";
@@ -49,6 +50,8 @@ export const ResumeWorkbench = () => {
         addResume,
         deleteResume,
         createResume,
+        loadResumes,
+        syncError,
     } = useResumeStore(
         useShallow((state) => ({
             resumes: state.resumes,
@@ -58,8 +61,11 @@ export const ResumeWorkbench = () => {
             addResume: state.addResume,
             deleteResume: state.deleteResume,
             createResume: state.createResume,
+            loadResumes: state.loadResumes,
+            syncError: state.syncError,
         }))
     );
+    const userId = useAuthStore((state) => state.user?.id);
     const aiConfig = useAIConfigStore();
     const pdfConnection = getTaskModel(aiConfig, "pdf");
     const textConnection = getTaskModel(aiConfig, "text");
@@ -336,6 +342,31 @@ export const ResumeWorkbench = () => {
                     animate={{ y: 0, opacity: 1 }}
                     transition={{ duration: 0.3, delay: 0.2 }}
                 >
+                    {!isLoaded && syncError && (
+                        <Alert className="mb-4 border-red-200 bg-red-50/70 text-red-800 dark:border-red-900/70 dark:bg-red-950/25 dark:text-red-300">
+                            <AlertTriangle className="h-4 w-4" />
+                            <AlertTitle>
+                                {t("dashboard.resumes.loadFailedTitle")}
+                            </AlertTitle>
+                            <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <span>{t("dashboard.resumes.loadFailedDescription")}</span>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!userId || isLoading}
+                                    onClick={() => {
+                                        if (userId) {
+                                            void loadResumes(userId, { force: true });
+                                        }
+                                    }}
+                                >
+                                    <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", isLoading && "animate-spin")} />
+                                    {t("dashboard.resumes.retryLoad")}
+                                </Button>
+                            </AlertDescription>
+                        </Alert>
+                    )}
                     <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
                         <motion.div
                             whileHover={{ scale: 1.02 }}

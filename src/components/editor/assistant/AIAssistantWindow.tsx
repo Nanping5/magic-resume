@@ -68,6 +68,9 @@ const MODE_META: Array<{
   { id: "custom", icon: SlidersHorizontal },
 ];
 
+const normalizeComparisonText = (value: string) =>
+  value.replace(/\s+/g, " ").trim();
+
 export function AIAssistantWindow() {
   const t = useTranslations("aiAssistant");
   const locale = useLocale();
@@ -650,9 +653,17 @@ export function AIAssistantWindow() {
                     const isAccepted = suggestion.status === "accepted";
                     const isRejected = suggestion.status === "rejected";
                     const manualOpen = Boolean(manualOpenIds[suggestion.id]);
+                    const currentLiveText = getLiveUnitPlainText(
+                      activeResume,
+                      suggestion.targetId
+                    );
                     const liveOriginal =
-                      getLiveUnitPlainText(activeResume, suggestion.targetId) ??
-                      suggestion.originalText;
+                      currentLiveText ?? suggestion.originalText;
+                    const needsReapply =
+                      isAccepted &&
+                      currentLiveText !== null &&
+                      normalizeComparisonText(currentLiveText) !==
+                        normalizeComparisonText(suggestion.suggestedText);
 
                     return (
                       <div
@@ -774,6 +785,20 @@ export function AIAssistantWindow() {
                             >
                               <RotateCcw className="h-3 w-3 mr-1" />
                               {t("actions.restore")}
+                            </Button>
+                          </div>
+                        )}
+
+                        {isAccepted && needsReapply && (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs px-2.5"
+                              onClick={() => handleAcceptSuggestion(suggestion)}
+                            >
+                              <RotateCcw className="h-3 w-3 mr-1" />
+                              {t("actions.reapply")}
                             </Button>
                           </div>
                         )}

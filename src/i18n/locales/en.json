@@ -218,6 +218,9 @@
       "synced": "Synced Files",
       "view": "View",
       "myResume": "My Resumes",
+      "loadFailedTitle": "Could not load your cloud resumes",
+      "loadFailedDescription": "Your resume list is temporarily unavailable. Existing cloud data will not be treated as empty or overwritten.",
+      "retryLoad": "Reload",
       "create": "Create Resume",
       "newResume": "New Resume",
       "newResumeDescription": "Create a new resume to get started.",
@@ -1497,7 +1500,8 @@
       "accept": "Accept",
       "reject": "Reject",
       "manualEdit": "Manual Edit",
-      "restore": "Restore"
+      "restore": "Restore",
+      "reapply": "Reapply"
     },
     "manual": {
       "title": "Review & Edit Manually",

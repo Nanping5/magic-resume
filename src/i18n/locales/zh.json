@@ -219,6 +219,9 @@
       "synced": "已备份文件夹",
       "view": "去查看",
       "myResume": "我的简历",
+      "loadFailedTitle": "云端简历加载失败",
+      "loadFailedDescription": "暂时无法获取你的简历列表，当前数据不会被视为空简历覆盖。",
+      "retryLoad": "重新加载",
       "create": "新建简历",
       "newResume": "新建简历",
       "newResumeDescription": "创建一个新简历以开始。",
@@ -1499,7 +1502,8 @@
       "accept": "接受",
       "reject": "拒绝",
       "manualEdit": "手动修改",
-      "restore": "恢复待处理"
+      "restore": "恢复待处理",
+      "reapply": "重新应用"
     },
     "manual": {
       "title": "参考建议并手动编辑",
