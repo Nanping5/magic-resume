@@ -1,4 +1,4 @@
-Magic Resume landing page assets
+Nam简历 landing page assets
 
 Hero composition:
 - Right: unfold.webp, original artwork generated with OpenAI imagegen on 2026-10-03.

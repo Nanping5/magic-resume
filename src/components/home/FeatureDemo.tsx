@@ -2,10 +2,10 @@ import {
   ArrowDown,
   ArrowRight,
   Check,
+  Cloud,
   FileText,
-  FolderClosed,
-  HardDrive,
   LockKeyhole,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { useTranslations } from "@/i18n/compat/client";
@@ -67,10 +67,10 @@ export default function FeatureDemo({ kind }: { kind: DemoKind }) {
         )}
         {kind === "local" && (
           <>
-            <div className="demo-device-label"><HardDrive size={17} />{t("yourDevice")}</div>
+            <div className="demo-device-label"><Cloud size={17} />{t("yourDevice")}</div>
             <div className="demo-archive">
-              <div className="demo-archive-heading"><FolderClosed size={19} /><span>{t("yourResume")}</span><LockKeyhole size={14} /></div>
-              {["resume.json", "resume.pdf"].map((file, index) => (
+              <div className="demo-archive-heading"><ShieldCheck size={19} /><span>{t("yourResume")}</span><LockKeyhole size={14} /></div>
+              {["resume-cloud.db", "resume.pdf"].map((file, index) => (
                 <div className="demo-archive-file" style={{ animationDelay: `${index * 140}ms` }} key={file}>
                   <span className="demo-file-icon"><FileText size={20} strokeWidth={1.3} /></span>
                   <span><strong>{file}</strong><small>{t(index === 0 ? "backup" : "apply")}</small></span>

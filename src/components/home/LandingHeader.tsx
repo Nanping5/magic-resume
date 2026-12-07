@@ -1,16 +1,30 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, LogOut, Menu, User, X } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslations } from "@/i18n/compat/client";
 import { useLocaleSwitch } from "@/hooks/useLocaleSwitch";
 import Link from "@/lib/link";
 import Logo from "@/components/shared/Logo";
-import { LandingGitHubStars } from "./LandingGitHubStars";
-import { ContactPopover } from "@/components/shared/ContactPopover";
+import { useAuthStore } from "@/store/useAuthStore";
 
 export default function LandingHeader() {
   const { locale, switchLocale } = useLocaleSwitch();
   const t = useTranslations("home.redesign");
+  const headerT = useTranslations("home.header");
+  const authT = useTranslations("auth");
   const [open, setOpen] = useState(false);
+
+  const user = useAuthStore((state) => state.user);
+  const status = useAuthStore((state) => state.status);
+  const checkAuth = useAuthStore((state) => state.checkAuth);
+  const logout = useAuthStore((state) => state.logout);
+
+  useEffect(() => {
+    if (status === "idle") {
+      void checkAuth();
+    }
+  }, [status, checkAuth]);
+
   useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent) => {
@@ -19,6 +33,13 @@ export default function LandingHeader() {
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
   }, [open]);
+
+  const handleLogout = async () => {
+    await logout();
+    setOpen(false);
+    toast.success(authT("logoutSuccess"));
+  };
+
   return (
     <header className="landing-header">
       <a className="landing-skip" href="#main-content">
@@ -30,8 +51,8 @@ export default function LandingHeader() {
           className="landing-brand"
           aria-label={t("nav.home")}
         >
-          <Logo size={40} className="landing-brand-logo" />
-          <span>{locale === "zh" ? "魔方简历" : "Magic Resume"}</span>
+          <Logo size={36} className="landing-brand-logo" />
+          <span>Nam简历</span>
         </Link>
         <div className="landing-header-actions">
           <Link
@@ -42,34 +63,51 @@ export default function LandingHeader() {
           >
             {locale === "zh" ? "EN" : "中"}
           </Link>
-          {locale === "zh" && (
-            <div className="landing-header-github">
+
+          {user ? (
+            <>
+              <div className="landing-header-github">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-700">
+                  <User size={14} />
+                  <span>{user.username}</span>
+                </span>
+              </div>
               <Link
-                href="/zh/offerin"
-                target="_blank"
-                rel="noopener"
-                className="landing-github-button cursor-pointer px-3 gap-1"
-                title="AI 面试助手"
+                href="/app/dashboard/resumes"
+                className="landing-button landing-nav-cta"
               >
-                <span>AI 面试助手</span>
-                <ArrowUpRight size={13} className="text-muted-foreground/60 -mr-0.5" />
+                {headerT("startButton")}
               </Link>
-            </div>
+              <div className="landing-header-github">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="landing-github-button cursor-pointer px-3 gap-1.5"
+                >
+                  <LogOut size={14} />
+                  <span>{headerT("logout")}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="landing-header-github">
+                <Link
+                  href="/login"
+                  className="landing-button landing-button-secondary landing-nav-cta"
+                >
+                  {headerT("login")}
+                </Link>
+              </div>
+              <Link
+                href="/register"
+                className="landing-button landing-nav-cta"
+              >
+                {headerT("register")}
+              </Link>
+            </>
           )}
-          <ContactPopover
-            renderWrapper={(popover) => (
-              <div className="landing-header-github">{popover}</div>
-            )}
-          />
-          <div className="landing-header-github">
-            <LandingGitHubStars />
-          </div>
-          <Link
-            href="/app/dashboard/resumes"
-            className="landing-button landing-nav-cta"
-          >
-            {t("start")}
-          </Link>
+
           <button
             type="button"
             className="landing-icon-button landing-menu-toggle"
@@ -88,24 +126,48 @@ export default function LandingHeader() {
           id="landing-menu"
           aria-label={t("nav.label")}
         >
-          {locale === "zh" && (
-            <Link
-              href="/zh/offerin"
-              target="_blank"
-              rel="noopener"
-              className="landing-github-button cursor-pointer w-full justify-center gap-1"
-              onClick={() => setOpen(false)}
-            >
-              <span>AI 面试助手</span>
-              <ArrowUpRight size={14} className="text-muted-foreground/60" />
-            </Link>
+          {user ? (
+            <>
+              <div className="flex items-center justify-center gap-2 py-2 text-sm font-medium text-neutral-700">
+                <User size={15} />
+                <span>{user.username}</span>
+              </div>
+              <Link
+                href="/app/dashboard/resumes"
+                className="landing-button"
+                onClick={() => setOpen(false)}
+              >
+                {headerT("startButton")}
+                <ArrowUpRight size={16} />
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="landing-button landing-button-secondary cursor-pointer"
+              >
+                <LogOut size={15} />
+                {headerT("logout")}
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="landing-button landing-button-secondary"
+                onClick={() => setOpen(false)}
+              >
+                {headerT("login")}
+              </Link>
+              <Link
+                href="/register"
+                className="landing-button"
+                onClick={() => setOpen(false)}
+              >
+                {headerT("register")}
+                <ArrowUpRight size={16} />
+              </Link>
+            </>
           )}
-          <ContactPopover />
-          <LandingGitHubStars />
-          <Link href="/app/dashboard/resumes" className="landing-button">
-            {t("start")}
-            <ArrowUpRight size={16} />
-          </Link>
         </nav>
       )}
     </header>

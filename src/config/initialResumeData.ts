@@ -61,7 +61,7 @@ export const initialResumeState = {
         <li>主修课程：数据结构、算法设计、操作系统、计算机网络、Web开发技术</li>
         <li>专业排名前 5%，连续三年获得一等奖学金</li>
         <li>担任计算机协会技术部部长，组织多次技术分享会</li>
-        <li>参与开源项目贡献，获得 GitHub Campus Expert 认证</li>
+        <li>参与校园技术社区建设，获得优秀技术骨干认证</li>
       </ul>`,
     },
   ],
@@ -214,7 +214,7 @@ export const initialResumeStateEn = {
         <li>Core courses: Data Structures, Algorithms, Operating Systems, Computer Networks, Web Development</li>
         <li>Top 5% of class, received Dean's List honors for three consecutive years</li>
         <li>Served as Technical Director of the Computer Science Association, organized multiple tech workshops</li>
-        <li>Contributed to open-source projects, earned GitHub Campus Expert certification</li>
+        <li>Contributed to campus developer communities and received Outstanding Tech Leader recognition</li>
       </ul>`,
     },
   ],

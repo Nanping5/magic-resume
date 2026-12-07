@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router";
 import appCss from "../app/globals.css?url";
 import landingCss from "@/components/home/landing.css?url";
-import offerinCss from "@/components/offerin/offerin.scss?url";
 import appFontCss from "@/app/font.css?url";
 import tiptapCss from "@/styles/tiptap.scss?url";
 import sonnerCss from "sonner/dist/styles.css?url";
@@ -26,14 +25,10 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       {
-        name: "baidu-site-verification",
-        content: "codeva-us6tyoiVto",
-      },
-      {
         name: "viewport",
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
-      { title: "Magic Resume" },
+      { title: "Nam简历" },
     ],
     links: [
       {
@@ -44,11 +39,6 @@ export const Route = createRootRoute({
       {
         rel: "stylesheet",
         href: landingCss,
-      },
-      // Load before route navigation, and keep one stylesheet through hydration.
-      {
-        rel: "stylesheet",
-        href: offerinCss,
       },
     ],
   }),
@@ -66,8 +56,8 @@ function RootComponent() {
   const isLandingPage =
     landingLocale !== null &&
     pathname.replace(/\/$/, "") === `/${landingLocale}`;
-  const isOfferInPage = pathname.includes("/offerin");
-  const forceLight = isLandingPage || isOfferInPage;
+  const isAuthPage = pathname === "/login" || pathname === "/register";
+  const forceLight = isLandingPage || isAuthPage;
 
   const [locale, setLocale] = useState<Locale>(() => getPreferredLocale(pathname));
 

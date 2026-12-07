@@ -49,3 +49,9 @@ src/routeTree.gen.ts
 /promo-video/
 # Local Cloudflare runtime state
 .wrangler/
+
+# Local SQLite database and generated secrets
+/data/
+*.db
+*.db-shm
+*.db-wal

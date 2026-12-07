@@ -9,7 +9,7 @@
 
 export const ORCA_DEFAULT_AUTH_BASE = "https://www.orcarouter.ai";
 export const ORCA_DEFAULT_API_BASE = "https://api.orcarouter.ai/v1";
-/** Public Magic Resume partner referral; never an API credential. */
+/** Public partner referral; never an API credential. */
 export const ORCA_REFERRAL_CODE = "ref_54dd337f5d343624a551";
 export const ORCA_REFERRAL_URL = `${ORCA_DEFAULT_AUTH_BASE}/ref/${ORCA_REFERRAL_CODE}`;
 

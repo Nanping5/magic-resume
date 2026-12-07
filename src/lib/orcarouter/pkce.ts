@@ -11,7 +11,7 @@ import {
 
 /** Authorization Code + S256 PKCE, using a real same-origin callback. */
 export const PKCE_CODE_CHALLENGE_METHOD = "S256";
-export const ORCA_APP_NAME = "Magic Resume";
+export const ORCA_APP_NAME = "Nam简历";
 
 export interface AuthorizeRequestInput {
   state: string;

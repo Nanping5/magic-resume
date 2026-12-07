@@ -1,13 +1,18 @@
-
 services:
   web:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        VITE_ORCA_APP_ID: ${VITE_ORCA_APP_ID}
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - DATABASE_PATH=/app/data/nam-resume.db
+      - JWT_SECRET=${JWT_SECRET:-change-this-to-a-long-random-secret-at-least-32-chars}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
+    volumes:
+      - ./data:/app/data
     restart: always

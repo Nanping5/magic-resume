@@ -1,6 +1,7 @@
 import { useTranslations } from "@/i18n/compat/client";
 import Link from "@/lib/link";
 import GoDashboard from "./GoDashboard";
+import { useAuthStore } from "@/store/useAuthStore";
 import editor640 from "@/assets/landing/editor-640.webp";
 import editor1280 from "@/assets/landing/editor-1280.webp";
 import editor2560 from "@/assets/landing/editor-2560.webp";
@@ -13,6 +14,8 @@ const heroArtSizes = "(max-width: 767px) 100vw, (max-width: 1100px) 65vw, 844px"
 export default function HeroSection() {
   const t = useTranslations("home.redesign");
   const hero = useTranslations("home.hero");
+  const user = useAuthStore((state) => state.user);
+
   return (
     <section className="landing-hero" aria-labelledby="hero-title">
       <div className="landing-shell landing-hero-layout">
@@ -31,24 +34,40 @@ export default function HeroSection() {
           <h1 id="hero-title">{hero("title")}</h1>
           <p>{hero("subtitle")}</p>
           <div className="landing-actions">
-            <Link href="/app/dashboard/resumes" className="landing-button">
-              {hero("cta")}
-            </Link>
-            <GoDashboard type="templates">
-              <button
-                type="submit"
-                className="landing-button landing-button-secondary"
-              >
-                {hero("secondary")}
-              </button>
-            </GoDashboard>
+            {user ? (
+              <>
+                <Link href="/app/dashboard/resumes" className="landing-button">
+                  {hero("dashboardCta")}
+                </Link>
+                <GoDashboard type="templates">
+                  <button
+                    type="submit"
+                    className="landing-button landing-button-secondary cursor-pointer"
+                  >
+                    {hero("secondary")}
+                  </button>
+                </GoDashboard>
+              </>
+            ) : (
+              <>
+                <Link href="/register" className="landing-button">
+                  {hero("cta")}
+                </Link>
+                <Link
+                  href="/login"
+                  className="landing-button landing-button-secondary"
+                >
+                  {hero("loginCta")}
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </div>
-      <a
-        href="/app/dashboard/resumes"
+      <Link
+        href={user ? "/app/dashboard/resumes" : "/register"}
         className="landing-hero-screenshot landing-shell"
-        aria-label={hero("cta")}
+        aria-label={user ? hero("dashboardCta") : hero("cta")}
       >
         <img
           src={editor1280}
@@ -61,7 +80,7 @@ export default function HeroSection() {
           // empty frame first, which showed up as a flash on every refresh.
           loading="eager"
         />
-      </a>
+      </Link>
     </section>
   );
 }

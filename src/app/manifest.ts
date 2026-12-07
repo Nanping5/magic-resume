@@ -4,9 +4,9 @@ export const runtime = "edge";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Magic Resume",
-    short_name: "Magic Resume",
-    description: "A Progressive Web App built with Next.js",
+    name: "Nam简历",
+    short_name: "Nam简历",
+    description: "Nam简历 - 云端安全同步的 AI 智能简历编辑器",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",

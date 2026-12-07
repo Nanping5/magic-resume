@@ -2,13 +2,17 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import DashboardLayout from "@/app/app/dashboard/client";
 import { useEffect } from "react";
 import { preloadRichTextEditor } from "@/lib/loadRichTextEditor";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 
 export const Route = createFileRoute("/app/dashboard")({
   head: () => ({
-    meta: [{ name: "robots", content: "noindex,nofollow" }]
+    meta: [
+      { title: "工作台 - Nam简历" },
+      { name: "robots", content: "noindex,nofollow" },
+    ],
   }),
   ssr: false,
-  component: DashboardRouteLayout
+  component: DashboardRouteLayout,
 });
 
 function DashboardRouteLayout() {
@@ -17,8 +21,10 @@ function DashboardRouteLayout() {
   }, []);
 
   return (
-    <DashboardLayout>
-      <Outlet />
-    </DashboardLayout>
+    <AuthGuard>
+      <DashboardLayout>
+        <Outlet />
+      </DashboardLayout>
+    </AuthGuard>
   );
 }

@@ -9,7 +9,6 @@ type Props = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://magicv.art"),
   icons: {
     icon: "/icon.png",
     shortcut: "/icon.png",

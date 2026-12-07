@@ -3,9 +3,9 @@
     "editorLoading": "正在准备编辑器，首次打开可能需要一点时间…",
     "editorLoadFailed": "编辑器加载失败，请检查网络后重试。",
     "reloadEditor": "重新加载编辑器",
-    "title": "魔方简历",
-    "subtitle": "AI 驱动简历编辑器",
-    "description": "魔方简历是一款开源的简历编辑器，免费，隐私优先。无需注册登录，数据完全存储在本地，支持数据导出备份，确保您的简历数据随时可用。",
+    "title": "Nam简历",
+    "subtitle": "云端同步的 AI 智能简历平台",
+    "description": "Nam简历是一款专注于隐私与云端多端同步的智能简历制作平台。支持独立账号隔离存储、多款专业排版模板、AI 智能润色与多格式导出，助你高效打造专业简历。",
     "dashboard": "仪表盘",
     "edit": "编辑",
     "delete": "删除",
@@ -20,25 +20,28 @@
   },
   "home": {
     "header": {
-      "title": "魔方简历",
-      "startButton": "开始使用",
+      "title": "Nam简历",
+      "startButton": "进入工作台",
       "features": "功能特点",
       "pricing": "定价",
       "about": "关于我们",
       "login": "登录",
-      "register": "注册",
+      "register": "免费注册",
+      "logout": "退出登录",
       "dashboard": "控制台"
     },
     "hero": {
-      "badge": "免费简历制作",
-      "title": "让简历制作变得简单而智能",
-      "subtitle": "魔方简历利用 AI 技术，帮助您快速创建专业的简历。无需注册，免费使用，数据安全存储。",
-      "cta": "立即开始",
+      "badge": "云端同步 · 专属空间",
+      "title": "让专业简历制作更简单、更安心",
+      "subtitle": "Nam简历结合云端安全存储与 AI 智能润色，注册登录即可跨设备同步管理你的所有简历，数据按账号严格隔离，随时编辑导出。",
+      "cta": "免费注册",
+      "loginCta": "立即登录",
+      "dashboardCta": "进入我的简历",
       "secondary": "浏览模板"
     },
     "features": {
-      "title": "为什么选择魔方简历？",
-      "subtitle": "我们提供一站式简历解决方案，让您的求职之路更加顺畅",
+      "title": "为什么选择 Nam简历？",
+      "subtitle": "云端持久化存储、账号级数据隔离与专业排版模板，让你的求职之路更高效",
       "ai": {
         "badge": "AI 驱动",
         "title": "智能识别，专业建议",
@@ -49,11 +52,11 @@
         "item2_description": "自动检测并修正语法和拼写错误"
       },
       "storage": {
-        "badge": "隐私安全",
-        "title": "数据安全，隐私优先",
-        "description": "简历保存在当前浏览器中，也可以选择本地文件夹备份。数据由你管理，导出后随时带走。",
-        "item1": "本地文件存储",
-        "item1_description": "本地保存，支持选择文件夹备份",
+        "badge": "云端隔离存储",
+        "title": "云端安全存储，跨设备随时同步",
+        "description": "所有简历实时保存至专属云端数据库，严格按账号隔离保护。无论在电脑还是其他设备，登录即可继续编辑并随时导出。",
+        "item1": "云端账号同步",
+        "item1_description": "数据库持久化保存，多设备无缝访问，账号间严格隔离",
         "item2": "多种导出格式",
         "item2_description": "支持 PDF、PNG、JSON 和 Markdown",
         "item3": "支持数据导出备份"
@@ -72,58 +75,58 @@
     },
     "cta": {
       "title": "从一份好简历，走向下一程",
-      "description": "无需注册登录，现在就开始整理你的经历，做出一份干净、专业的简历。",
-      "button": "免费开始使用"
+      "description": "立即注册 Nam简历 账号，云端安全保存每一份职业经历，跨设备随时打磨你的专业简历。",
+      "button": "立即注册",
+      "loginButton": "已有账号？去登录",
+      "dashboardButton": "进入工作台"
     },
     "footer": {
-      "copyright": " 2025 魔方简历. 保留所有权利."
+      "copyright": "© 2026 Nam简历. 保留所有权利."
     },
     "changelog": "更新日志",
     "faq": {
       "title": "常见问题",
       "items": [
         {
-          "question": "使用魔方简历需要付费吗？",
-          "answer": "魔方简历目前是免费的，满足基础简历制作需求，开源版本的功能不会变更。"
+          "question": "使用 Nam简历 需要付费吗？",
+          "answer": "Nam简历 的账号注册、多款专业简历模板、实时预览、云端保存及多格式导出均可免费使用。"
         },
         {
           "question": "我的简历数据安全吗？",
-          "answer": "魔方简历采用本地存储方式，简历数据保存在当前浏览器中，支持选择本地文件夹备份。使用 AI 功能时，相关内容会发送给您配置的模型服务商处理。"
+          "answer": "Nam简历 将您的简历持久化存储在服务端数据库中，并通过 JWT 身份鉴权按账号严格隔离，任何其他用户都无法访问或修改您的简历数据。"
         },
         {
           "question": "支持哪些简历格式导出？",
-          "answer": "目前支持导出 PDF、PNG 长图、JSON 配置和 Markdown，也支持浏览器打印。PDF 适合正式投递，JSON 可用于备份和换设备继续编辑。"
+          "answer": "目前支持导出 PDF、PNG 长图、JSON 配置和 Markdown，也支持浏览器打印。PDF 适合正式投递，JSON 可用于离线备份与导入。"
         },
         {
-          "question": "多设备如何同步",
-          "answer": "我们提供了导出JSON配置，您可以将简历的配置以JSON格式保存，随时随地，任何设备上都可以打开查看。"
+          "question": "多设备如何同步我的简历？",
+          "answer": "只需在不同设备或浏览器中登录同一个 Nam简历 账号，您的所有简历内容和排版配置都会自动从云端同步加载，无需手动拷贝文件。"
         },
         {
           "question": "自定义程度如何？",
-          "answer": "我们提供丰富的自定义操作，包括颜色、布局等，让您能够根据个人喜好和行业特点调整简历风格。"
+          "answer": "我们提供丰富的自定义操作，包括颜色、字体、模块顺序和版式布局等，让您能够根据个人喜好和行业特点调整简历风格。"
         }
       ]
     },
     "redesign": {
-      "start": "开始使用",
+      "start": "进入工作台",
       "nav": {
         "features": "功能",
         "templates": "模板",
         "label": "官网导航",
-        "home": "魔方简历首页",
+        "home": "Nam简历首页",
         "language": "Switch to English",
         "theme": "切换主题",
         "menu": "打开菜单",
         "close": "关闭菜单",
-        "skip": "跳转到主要内容",
-        "contact": "联系我",
-        "xiaohongshuAlt": "四月清晨的小红书名片二维码"
+        "skip": "跳转到主要内容"
       },
       "hero": {
-        "editorAlt": "魔方简历真实工作台：内容编辑与实时简历预览",
-        "free": "免费，无需注册",
+        "editorAlt": "Nam简历真实工作台：内容编辑与实时简历预览",
+        "free": "云端同步，多端可用",
         "ai": "AI 辅助表达",
-        "local": "简历本地保存"
+        "local": "账号专属加密隔离"
       },
       "templates": {
         "title": "不同风格，同样专业",
@@ -140,8 +143,8 @@
         "previewDescription": "以上为模板示例，进入模板库即可选用并开始编辑。"
       },
       "footer": {
-        "note": "免费、开源。愿你走好职业路上的每一步。",
-        "source": "查看源码"
+        "note": "专业、高效、云端同步。愿你走好职业路上的每一步。",
+        "copyright": "© 2026 Nam简历"
       },
       "illustrations": {
         "experience": "项目经历",
@@ -164,19 +167,21 @@
         "backup": "可编辑备份",
         "share": "长图分享",
         "alsoMarkdown": "也支持 Markdown 与打印",
-        "yourDevice": "你的设备，你的空间",
-        "localTitle": "保存在本地",
-        "localCaption": "随时编辑，自主备份"
+        "yourDevice": "云端专属空间 · 账号隔离",
+        "localTitle": "实时云端同步",
+        "localCaption": "跨设备随时编辑，安全持久化"
       }
     }
   },
   "dashboard": {
     "sidebar": {
-      "appName": "魔方简历",
+      "appName": "Nam简历",
       "resumes": "我的简历",
       "settings": "通用设置",
       "templates": "简历模板",
-      "ai": "AI服务商"
+      "ai": "AI服务商",
+      "logout": "退出登录",
+      "account": "当前账号"
     },
     "resumes": {
       "created": "创建于",
@@ -650,7 +655,7 @@
       "printDesc": "调用系统打印工具另存为 PDF，当主渲染拥堵或需手动干预边距时的备用方案。",
       "jsonDesc": "保存您的配置档案副本。日后更换设备或清理缓存后，可使用此文件一键无损导入恢复进度。",
       "markdownDesc": "转换为极简的文本标记语言文件，方便快速粘贴给各种 AI 模型或是其他文本编辑器。",
-      "privacyNotice": "魔方简历承诺绝不收集、上传或存储您的任何简历数据，您的隐私完全受到保护。"
+      "privacyNotice": "Nam简历 为每个账号提供独立隔离的云端存储空间，所有简历仅限您本人登录后访问与编辑。"
     },
     "button": {
       "export": "导出",
@@ -1224,8 +1229,6 @@
       "expand": "展开预览面板",
       "collapse": "收起预览面板"
     },
-    "github": "GitHub",
-    "contact": "联系我",
     "backToDashboard": "返回仪表盘",
     "copyResume": {
       "tooltip": "复制简历",
@@ -1249,6 +1252,64 @@
       "configured": "已备份",
       "notConfigured": "未备份",
       "clickToConfigure": "点击前往设置"
+    },
+    "cloudSync": {
+      "saved": "已云端同步",
+      "saving": "正在同步...",
+      "error": "同步失败，点击重试",
+      "bannerTitle": "云端存储已开启",
+      "bannerDescription": "当前账号的所有简历均自动保存在云端数据库中，跨设备登录即可同步管理。"
+    }
+  },
+  "auth": {
+    "brandName": "Nam简历",
+    "backToHome": "返回首页",
+    "loginTitle": "登录 Nam简历",
+    "loginSubtitle": "使用你的账号登录，随时跨设备管理云端简历",
+    "registerTitle": "注册 Nam简历",
+    "registerSubtitle": "创建专属账号，开启云端安全同步的简历创作之旅",
+    "username": "用户名",
+    "usernamePlaceholder": "3-24 位字母、数字、下划线或连字符",
+    "usernameHint": "以字母或数字开头，支持字母、数字、_ 和 -，长度 3-24 位",
+    "password": "密码",
+    "passwordPlaceholder": "请输入密码（至少 8 位，包含字母和数字）",
+    "loginPasswordPlaceholder": "请输入密码",
+    "confirmPassword": "确认密码",
+    "confirmPasswordPlaceholder": "请再次输入密码",
+    "captcha": "图形验证码",
+    "captchaPlaceholder": "请输入右侧 4 位验证码",
+    "captchaRefresh": "看不清？点击换一张",
+    "captchaLoading": "加载中...",
+    "loginSubmit": "登录",
+    "loggingIn": "登录中...",
+    "registerSubmit": "注册并自动登录",
+    "registering": "注册中...",
+    "noAccount": "还没有账号？",
+    "goRegister": "立即注册",
+    "hasAccount": "已有账号？",
+    "goLogin": "立即登录",
+    "loginSuccess": "登录成功，欢迎回来！",
+    "registerSuccess": "注册成功，已自动登录！",
+    "logoutSuccess": "已安全退出登录",
+    "sessionExpired": "登录状态已失效，请重新登录",
+    "checkingSession": "正在验证登录状态...",
+    "loadingResumes": "正在加载云端简历...",
+    "resumeNotFound": "未找到该简历，或您无权访问此简历",
+    "backToResumes": "返回我的简历",
+    "errors": {
+      "usernameRequired": "请输入用户名",
+      "usernameInvalid": "用户名需为 3-24 位，以字母或数字开头，仅允许字母、数字、下划线和连字符",
+      "usernameTaken": "该用户名已被注册，请更换其他用户名",
+      "passwordRequired": "请输入密码",
+      "passwordWeak": "密码长度需为 8-72 位，且同时包含字母和数字",
+      "confirmPasswordRequired": "请再次输入确认密码",
+      "passwordMismatch": "两次输入的密码不一致",
+      "captchaRequired": "请输入图形验证码",
+      "captchaInvalid": "图形验证码错误或已过期，请重新输入",
+      "invalidCredentials": "用户名或密码错误",
+      "tooManyRequests": "请求过于频繁，请稍后再试",
+      "networkError": "网络请求失败，请稍后重试",
+      "unknown": "操作失败，请稍后重试"
     }
   },
   "aiPolishDialog": {
@@ -1307,7 +1368,7 @@
   },
   "faqDialog": {
     "title": "常见问题 (FAQ)",
-    "description": "关于 Magic Resume 工作台的一些常用技巧和解答。",
+    "description": "关于 Nam简历 工作台的一些常用技巧和解答。",
     "items": {
       "browser-compatibility": {
         "question": "推荐使用什么浏览器？",

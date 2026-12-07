@@ -89,7 +89,7 @@ export function createSchoolLogoHandler(
           headers: {
             "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", "Access-Control-Allow-Origin": "*",
             Origin: ORIGIN, Referer: `${ORIGIN}/`,
-            "User-Agent": "MagicResume/2.0 (https://github.com/JOYCEQL/magic-resume)",
+            "User-Agent": "NamResume/1.0",
           },
           body: JSON.stringify({
             input_text: query, page_now: page, total_page: ["搜索校徽"],

@@ -101,7 +101,7 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await contentButton.isVisible(), false);
     await page.locator("#resume-preview").waitFor();
     // A client-side route change must release the document scroll lock.
-    await page.locator("header").getByText(/^(魔方简历|Magic Resume)$/).click();
+    await page.locator("header").getByText(/^Nam简历$/).click();
     await page.waitForURL("**/app/dashboard/resumes");
     assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("workbench-body-lock")), false);
     assert.deepEqual(pageErrors, []);

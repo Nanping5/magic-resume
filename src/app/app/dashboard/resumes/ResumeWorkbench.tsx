@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations, useLocale } from "@/i18n/compat/client";
 import { useRouter } from "@/lib/navigation";
-import { Plus, Settings, AlertCircle } from "lucide-react";
+import { Plus, Cloud, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +14,6 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
-import { getConfig, getFileHandle } from "@/utils/fileSystem";
 import { useShallow } from "zustand/react/shallow";
 import { useResumeStore } from "@/store/useResumeStore";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
@@ -44,6 +43,8 @@ export const ResumeWorkbench = () => {
     const locale = useLocale();
     const {
         resumes,
+        isLoading,
+        isLoaded,
         setActiveResume,
         addResume,
         deleteResume,
@@ -51,6 +52,8 @@ export const ResumeWorkbench = () => {
     } = useResumeStore(
         useShallow((state) => ({
             resumes: state.resumes,
+            isLoading: state.isLoading,
+            isLoaded: state.isLoaded,
             setActiveResume: state.setActiveResume,
             addResume: state.addResume,
             deleteResume: state.deleteResume,
@@ -65,28 +68,11 @@ export const ResumeWorkbench = () => {
     const [isMarkdownDialogOpen, setIsMarkdownDialogOpen] = useState(false);
     const [markdownDraftKey, setMarkdownDraftKey] = useState(0);
     const router = useRouter();
-    const [hasConfiguredFolder, setHasConfiguredFolder] = useState(false);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
     const pdfFileInputRef = useRef<HTMLInputElement>(null);
-
-    useEffect(() => {
-        const loadSavedConfig = async () => {
-            try {
-                const handle = await getFileHandle("syncDirectory");
-                const path = await getConfig("syncDirectoryPath");
-                if (handle && path) {
-                    setHasConfiguredFolder(true);
-                }
-            } catch (error) {
-                console.error("Error loading saved config:", error);
-            }
-        };
-
-        loadSavedConfig();
-    }, []);
 
     const handleCreateFromModal = (templateId: string | null) => {
         const isBlank = !templateId;
@@ -266,55 +252,20 @@ export const ResumeWorkbench = () => {
                 className="flex-1 space-y-6 py-8"
             >
                 <motion.div
-                    className="flex w-full items-center justify-center px-4"
-                    initial={{ y: 20, opacity: 0 }}
+                    className="flex w-full items-center justify-center px-4 sm:px-6"
+                    initial={{ y: 12, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
-                    transition={{ duration: 0.3, delay: 0.1 }}
+                    transition={{ duration: 0.25, delay: 0.08 }}
                 >
-                    {hasConfiguredFolder ? (
-                        <Alert className="mb-6 bg-green-50/50 dark:bg-green-950/30 border-green-200 dark:border-green-900">
-                            <AlertDescription className="flex items-center justify-between">
-                                <span className="text-green-700 dark:text-green-400">
-                                    {t("dashboard.resumes.synced")}
-                                </span>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="ml-4 hover:bg-green-100 dark:hover:bg-green-900"
-                                    onClick={() => {
-                                        router.push("/app/dashboard/settings");
-                                    }}
-                                >
-                                    <Settings className="w-4 h-4 mr-2" />
-                                    {t("dashboard.resumes.view")}
-                                </Button>
-                            </AlertDescription>
-                        </Alert>
-                    ) : (
-                        <Alert
-                            variant="destructive"
-                            className="mb-6 bg-red-50/50 dark:bg-red-950/30 border-red-200 dark:border-red-900"
-                        >
-                            <AlertCircle className="h-4 w-4" />
-                            <AlertTitle>{t("dashboard.resumes.notice.title")}</AlertTitle>
-                            <AlertDescription className="flex items-center justify-between">
-                                <span className="text-red-700 dark:text-red-400">
-                                    {t("dashboard.resumes.notice.description")}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="ml-4 hover:bg-red-100 dark:hover:bg-red-900"
-                                    onClick={() => {
-                                        router.push("/app/dashboard/settings");
-                                    }}
-                                >
-                                    <Settings className="w-4 h-4 mr-2" />
-                                    {t("dashboard.resumes.notice.goToSettings")}
-                                </Button>
-                            </AlertDescription>
-                        </Alert>
-                    )}
+                    <Alert className="bg-emerald-50/50 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-900/70">
+                        <Cloud className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        <AlertTitle className="text-emerald-900 dark:text-emerald-300">
+                            {t("previewDock.cloudSync.bannerTitle")}
+                        </AlertTitle>
+                        <AlertDescription className="text-emerald-700/90 dark:text-emerald-400/90">
+                            {t("previewDock.cloudSync.bannerDescription")}
+                        </AlertDescription>
+                    </Alert>
                 </motion.div>
 
                 <motion.div
@@ -383,27 +334,34 @@ export const ResumeWorkbench = () => {
                             </Card>
                         </motion.div>
 
-                        <AnimatePresence>
-                            {Object.entries(resumes)
-                                .sort(([, a], [, b]) => {
-                                    const dateA = new Date(a.createdAt || 0).getTime();
-                                    const dateB = new Date(b.createdAt || 0).getTime();
-                                    return dateB - dateA;
-                                })
-                                .map(([id, resume], index) => (
-                                    <ResumeCardItem
-                                        key={id}
-                                        id={id}
-                                        resume={resume}
-                                        t={t}
-                                        locale={locale}
-                                        router={router}
-                                        deleteResume={deleteResume}
-                                        duplicateResume={duplicateResume}
-                                        index={index}
-                                    />
-                                ))}
-                        </AnimatePresence>
+                        {isLoading && !isLoaded ? (
+                            <div className="col-span-full flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span>{t("auth.loadingResumes")}</span>
+                            </div>
+                        ) : (
+                            <AnimatePresence>
+                                {Object.entries(resumes)
+                                    .sort(([, a], [, b]) => {
+                                        const dateA = new Date(a.createdAt || 0).getTime();
+                                        const dateB = new Date(b.createdAt || 0).getTime();
+                                        return dateB - dateA;
+                                    })
+                                    .map(([id, resume], index) => (
+                                        <ResumeCardItem
+                                            key={id}
+                                            id={id}
+                                            resume={resume}
+                                            t={t}
+                                            locale={locale}
+                                            router={router}
+                                            deleteResume={deleteResume}
+                                            duplicateResume={duplicateResume}
+                                            index={index}
+                                        />
+                                    ))}
+                            </AnimatePresence>
+                        )}
                     </div>
                 </motion.div>
 

@@ -24,13 +24,12 @@ export async function generateMetadata({
   params: { locale }
 }: Props): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: "common" });
-  const baseUrl = "https://magicv.art";
 
   return {
     title: t("title") + " - " + t("subtitle"),
     description: t("description"),
     alternates: {
-      canonical: `${baseUrl}/${locale}`
+      canonical: `/${locale}`
     },
     openGraph: {
       title: t("title"),

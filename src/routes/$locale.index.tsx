@@ -4,7 +4,7 @@ import { defaultLocale, locales, type Locale } from "@/i18n/config";
 import zhMessages from "@/i18n/locales/zh.json";
 import enMessages from "@/i18n/locales/en.json";
 
-const SEO_BASE_URL = "https://magicv.art";
+const SEO_BASE_URL = (import.meta.env.VITE_SITE_URL || "").replace(/\/+$/, "");
 
 function resolveLocale(rawLocale: string): Locale {
   if (locales.includes(rawLocale as Locale)) {
@@ -18,8 +18,11 @@ function getLocaleSeo(locale: Locale) {
   const title = `${messages.common.title} - ${messages.common.subtitle}`;
   const description = messages.common.description;
   const localeTag = locale === "en" ? "en_US" : "zh_CN";
-  const canonical = `${SEO_BASE_URL}/${locale}`;
   const alternateLocale = locale === "en" ? "zh" : "en";
+  const canonical = SEO_BASE_URL ? `${SEO_BASE_URL}/${locale}` : `/${locale}`;
+  const alternateUrl = SEO_BASE_URL ? `${SEO_BASE_URL}/${alternateLocale}` : `/${alternateLocale}`;
+  const defaultUrl = SEO_BASE_URL ? `${SEO_BASE_URL}/zh` : "/zh";
+  const imageUrl = SEO_BASE_URL ? `${SEO_BASE_URL}/web-shot.png` : "/web-shot.png";
 
   return {
     title,
@@ -27,6 +30,9 @@ function getLocaleSeo(locale: Locale) {
     localeTag,
     canonical,
     alternateLocale,
+    alternateUrl,
+    defaultUrl,
+    imageUrl,
   };
 }
 
@@ -41,16 +47,16 @@ export const Route = createFileRoute("/$locale/")({
         { name: "description", content: seo.description },
         { name: "robots", content: "index,follow" },
         { property: "og:type", content: "website" },
-        { property: "og:site_name", content: "Magic Resume" },
+        { property: "og:site_name", content: "Nam简历" },
         { property: "og:title", content: seo.title },
         { property: "og:description", content: seo.description },
         { property: "og:locale", content: seo.localeTag },
         { property: "og:url", content: seo.canonical },
-        { property: "og:image", content: `${SEO_BASE_URL}/web-shot.png` },
+        { property: "og:image", content: seo.imageUrl },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:title", content: seo.title },
         { name: "twitter:description", content: seo.description },
-        { name: "twitter:image", content: `${SEO_BASE_URL}/web-shot.png` },
+        { name: "twitter:image", content: seo.imageUrl },
       ],
       links: [
         { rel: "canonical", href: seo.canonical },
@@ -58,9 +64,9 @@ export const Route = createFileRoute("/$locale/")({
         {
           rel: "alternate",
           hrefLang: seo.alternateLocale,
-          href: `${SEO_BASE_URL}/${seo.alternateLocale}`,
+          href: seo.alternateUrl,
         },
-        { rel: "alternate", hrefLang: "x-default", href: `${SEO_BASE_URL}/zh` },
+        { rel: "alternate", hrefLang: "x-default", href: seo.defaultUrl },
       ],
     };
   },
