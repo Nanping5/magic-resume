@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import { pdfImportErrorMessage } from "@/lib/pdf-import-client";
 import { ResumeImportError } from "@/lib/resume-import-schema";
 import { getTaskModel, isModelConfigured, toAIConnection } from "@/config/ai-models";
@@ -81,7 +82,12 @@ export default function AIPolishDialog({
           message?: string;
         };
 
-        if (data.code) return pdfImportErrorMessage(new ResumeImportError(data.code), allTranslations);
+        if (data.code) {
+          if (response.status === 401 && data.code === "unauthorized") {
+            useAuthStore.getState().handleUnauthorized();
+          }
+          return pdfImportErrorMessage(new ResumeImportError(data.code), allTranslations);
+        }
         if (typeof data.error === "string" && data.error.trim()) {
           return data.error.trim();
         }

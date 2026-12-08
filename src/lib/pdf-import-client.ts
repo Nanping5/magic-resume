@@ -9,8 +9,28 @@ export async function requestPdfImport(connection: PdfImportConnection, images: 
   return requestResumeImport(connection, { images, test }, signal);
 }
 
+export function normalizePdfDataUrl(dataUrl: string): string {
+  const trimmed = dataUrl.trim();
+  if (/^data:(?:application\/octet-stream)?;base64,/i.test(trimmed)) {
+    return trimmed.replace(
+      /^data:(?:application\/octet-stream)?;base64,/i,
+      "data:application/pdf;base64,"
+    );
+  }
+  return trimmed;
+}
+
+export function canSendNativePdfRequest(
+  connection: PdfImportConnection,
+  pdfData: string,
+  fileName: string
+): boolean {
+  const body = JSON.stringify({ ...connection, format: "pdf", pdfData, fileName });
+  return new TextEncoder().encode(body).byteLength <= MAX_PDF_REQUEST_BYTES;
+}
+
 export async function requestNativePdfImport(connection: PdfImportConnection, pdfData: string, fileName: string, signal?: AbortSignal) {
-  return requestResumeImport(connection, { format: "pdf", pdfData, fileName }, signal);
+  return requestResumeImport(connection, { format: "pdf", pdfData: normalizePdfDataUrl(pdfData), fileName }, signal);
 }
 
 export async function requestMarkdownImport(connection: PdfImportConnection, markdown: string, signal?: AbortSignal) {

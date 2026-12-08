@@ -102,7 +102,8 @@ test("polish returns incremental plain text from the configured provider", async
   const response = await handleTextRequest(request, "polish", (async (_url, options) => {
     const body = JSON.parse(String(options?.body));
     assert.equal(body.stream, true);
-    assert.ok(body.messages[0].content.includes("Keep dates"));
+    assert.ok(!body.messages[0].content.includes("Keep dates"));
+    assert.ok(body.messages[1].content.includes("Keep dates"));
     return new Response('data: {"choices":[{"delta":{"content":"Updated "}}]}\n\ndata: {"choices":[{"delta":{"content":"resume"}}]}\n\ndata: [DONE]\n\n');
   }) as typeof fetch);
   assert.equal(await response.text(), "Updated resume");

@@ -7,6 +7,7 @@ import {
   hasAnalyzableResumeContent,
   htmlToPlainText,
   normalizeAssistantValue,
+  toAppliedPlainText,
 } from "../src/lib/ai-assistant";
 import {
   dismissSidebarGuide,
@@ -438,4 +439,12 @@ test("P2: entity decoding order, links/ordered lists preserved, disabled section
   const r = makeSampleResume();
   r.menuSections = r.menuSections.map((s) => (s.id === "skills" ? { ...s, enabled: false } : s));
   assert.ok(!extractEditableResumeUnits(r).some((u) => u.sectionId === "skills"));
+
+  // toAppliedPlainText matches applied HTML plain text even with **bold** and links
+  const boldAndLinkSuggestion = "- **核心架构**：开源项目见 [GitHub](https://github.com/example/repo)";
+  const appliedHtml = normalizeAssistantValue(boldAndLinkSuggestion, "html");
+  assert.equal(
+    htmlToPlainText(appliedHtml),
+    toAppliedPlainText(boldAndLinkSuggestion, "html")
+  );
 });

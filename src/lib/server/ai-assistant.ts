@@ -16,6 +16,7 @@ import {
   estimateInputTokens,
   extractInputTokenUsage,
   recordOfficialAIUsage,
+  releaseOfficialAIQuotaReservation,
 } from "./ai-quota";
 import {
   asRecord,
@@ -294,6 +295,7 @@ export async function handleAIAssistantRequest(
       isOfficial && authUserId
         ? assertOfficialAIQuota(authUserId, estimatedTokens)
         : null;
+    let usageSettled = false;
 
     const abort = new AbortController();
     const signal = combineAbortSignals([
@@ -302,7 +304,19 @@ export async function handleAIAssistantRequest(
       AbortSignal.timeout(120_000),
     ]);
 
-    const response = await fetchAI(connection, generationInput, signal, fetcher);
+    let response: Response;
+    try {
+      response = await fetchAI(connection, generationInput, signal, fetcher);
+    } catch (error) {
+      if (quotaStatus && authUserId && !usageSettled) {
+        releaseOfficialAIQuotaReservation(
+          authUserId,
+          estimatedTokens,
+          quotaStatus.dateUtc
+        );
+      }
+      throw error;
+    }
 
     let payloadJson: unknown = undefined;
     let output: string;
@@ -315,6 +329,7 @@ export async function handleAIAssistantRequest(
       throw new ResumeImportError("invalidOutput", 502);
     } finally {
       if (isOfficial && authUserId) {
+        usageSettled = true;
         recordOfficialAIUsage(
           authUserId,
           extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens),

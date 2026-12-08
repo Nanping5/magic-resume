@@ -26,6 +26,7 @@ import {
   estimateInputTokens,
   extractInputTokenUsage,
   recordOfficialAIUsage,
+  releaseOfficialAIQuotaReservation,
 } from "./ai-quota";
 import {
   asRecord,
@@ -50,7 +51,7 @@ type ImportInput = PdfImportConnection & (
   { format: "markdown"; markdown: string; test: false }
 );
 
-const PDF_DATA_URL_PREFIX = "data:application/pdf;base64,";
+const PDF_DATA_URL_PATTERN = /^data:(?:application\/(?:pdf|octet-stream))?;base64,/i;
 const PDF_BASE64_MAGIC = "JVBERi0"; // "%PDF-" in base64
 
 export function validateImportInput(value: unknown): ImportInput {
@@ -84,8 +85,9 @@ export function validateImportInput(value: unknown): ImportInput {
       throw new ResumeImportError("invalidRequest");
     }
     const raw = (body.pdfData as string).trim();
-    if (!raw.startsWith(PDF_DATA_URL_PREFIX)) throw new ResumeImportError("invalidPdf");
-    const base64 = raw.slice(PDF_DATA_URL_PREFIX.length);
+    const prefixMatch = PDF_DATA_URL_PATTERN.exec(raw);
+    if (!prefixMatch) throw new ResumeImportError("invalidPdf");
+    const base64 = raw.slice(prefixMatch[0].length);
     if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new ResumeImportError("invalidPdf");
     if (!base64.startsWith(PDF_BASE64_MAGIC)) throw new ResumeImportError("invalidPdf");
     if (raw.length > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge", 413);
@@ -162,11 +164,24 @@ export async function handleResumeImport(
       isOfficial && authUserId
         ? assertOfficialAIQuota(authUserId, estimatedTokens)
         : null;
+    let usageSettled = false;
 
-    const response = await fetchAI(input, genInput, combineAbortSignals([
-      request.signal,
-      AbortSignal.timeout(PDF_IMPORT_TIMEOUT_MS),
-    ]), fetcher);
+    let response: Response;
+    try {
+      response = await fetchAI(input, genInput, combineAbortSignals([
+        request.signal,
+        AbortSignal.timeout(PDF_IMPORT_TIMEOUT_MS),
+      ]), fetcher);
+    } catch (error) {
+      if (quotaStatus && authUserId && !usageSettled) {
+        releaseOfficialAIQuotaReservation(
+          authUserId,
+          estimatedTokens,
+          quotaStatus.dateUtc
+        );
+      }
+      throw error;
+    }
 
     let payloadJson: unknown = undefined;
     let parsed: unknown;
@@ -179,6 +194,7 @@ export async function handleResumeImport(
       throw new ResumeImportError("invalidOutput", 502);
     } finally {
       if (isOfficial && authUserId) {
+        usageSettled = true;
         recordOfficialAIUsage(
           authUserId,
           extractInputTokenUsage(input.protocol, payloadJson, estimatedTokens),

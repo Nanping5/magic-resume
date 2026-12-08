@@ -31,7 +31,13 @@ import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 import { MAX_PDF_IMPORT_PAGES, MAX_PDF_FILE_BYTES, MAX_PDF_REQUEST_BYTES, isPdfImportConfigured } from "@/config/pdf-import";
 import { getModelPdfMode, getTaskModel, isModelConfigured, modelDisplayName, toAIConnection } from "@/config/ai-models";
-import { requestNativePdfImport, requestPdfImport, pdfImportErrorMessage } from "@/lib/pdf-import-client";
+import {
+    canSendNativePdfRequest,
+    normalizePdfDataUrl,
+    pdfImportErrorMessage,
+    requestNativePdfImport,
+    requestPdfImport,
+} from "@/lib/pdf-import-client";
 import { ResumeImportError, validateResume, type ImportedResumeContent } from "@/lib/resume-import-schema";
 import { ResumeImportPreview } from "./ResumeImportPreview";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
@@ -193,7 +199,7 @@ export const ResumeWorkbench = () => {
             const reader = new FileReader();
             reader.onload = () => {
                 if (typeof reader.result === "string") {
-                    resolve(reader.result);
+                    resolve(normalizePdfDataUrl(reader.result));
                 } else {
                     reject(new ResumeImportError("invalidPdf"));
                 }
@@ -211,23 +217,23 @@ export const ResumeWorkbench = () => {
         if (file.size > MAX_PDF_FILE_BYTES) throw new ResumeImportError("fileTooLarge");
 
         const pdfMode = getModelPdfMode(pdfConnection);
+        const connection = toAIConnection(pdfConnection);
         let data;
         if (pdfMode === "native") {
             const pdfData = await readPdfAsDataUrl(file);
-            // Reserve room for the JSON wrapper (connection, file name, field names)
-            if (pdfData.length + 8192 <= MAX_PDF_REQUEST_BYTES) {
+            if (canSendNativePdfRequest(connection, pdfData, file.name)) {
                 data = await requestNativePdfImport(
-                    toAIConnection(pdfConnection),
+                    connection,
                     pdfData,
                     file.name
                 );
             } else {
                 const images = await extractImagesFromPdf(file);
-                data = await requestPdfImport(toAIConnection(pdfConnection), images);
+                data = await requestPdfImport(connection, images);
             }
         } else {
             const images = await extractImagesFromPdf(file);
-            data = await requestPdfImport(toAIConnection(pdfConnection), images);
+            data = await requestPdfImport(connection, images);
         }
 
         if (!data.resume) throw new ResumeImportError("invalidOutput");

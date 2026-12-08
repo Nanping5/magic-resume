@@ -2,18 +2,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowRight,
   BarChart3,
-  Check,
   CheckCheck,
-  ChevronRight,
-  Copy,
   FileSearch,
   Layers,
   Loader2,
-  Pencil,
   RefreshCw,
-  RotateCcw,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -31,14 +25,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet-no-overlay";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,10 +38,12 @@ import {
   buildBatchResumePatch,
   buildResumePatchForSuggestion,
   extractEditableResumeUnits,
-  getLiveUnitPlainText,
+  toAppliedPlainText,
   type AssistantMode,
   type AssistantSuggestion,
 } from "@/lib/ai-assistant";
+import { AssistantSuggestionCard } from "./AssistantSuggestionCard";
+import { AssistantBatchPreviewDialog } from "./AssistantBatchPreviewDialog";
 
 const MODE_META: Array<{
   id: AssistantMode;
@@ -103,6 +91,7 @@ export function AIAssistantWindow() {
 
   const [manualOpenIds, setManualOpenIds] = useState<Record<string, boolean>>({});
   const [manualDrafts, setManualDrafts] = useState<Record<string, string>>({});
+  const [appliedTextById, setAppliedTextById] = useState<Record<string, string>>({});
   const [batchPreviewOpen, setBatchPreviewOpen] = useState(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
 
@@ -116,6 +105,7 @@ export function AIAssistantWindow() {
   useEffect(() => {
     setManualOpenIds({});
     setManualDrafts({});
+    setAppliedTextById({});
     setBatchPreviewOpen(false);
     setBatchSelectedIds([]);
   }, [result?.analyzedAt]);
@@ -124,6 +114,13 @@ export function AIAssistantWindow() {
     () => extractEditableResumeUnits(activeResume),
     [activeResume]
   );
+  const liveTextByTargetId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const unit of editableUnits) {
+      map[unit.targetId] = unit.plainText;
+    }
+    return map;
+  }, [editableUnits]);
   const isEmptyResume = editableUnits.length === 0;
   const textModel = getTaskModel(aiConfig, "text");
 
@@ -157,10 +154,19 @@ export function AIAssistantWindow() {
       toast.error(t("toast.targetMissing"));
       return;
     }
+    const appliedSource = (overrideText ?? suggestion.suggestedText).trim();
     updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     setSuggestionStatus(suggestion.id, "accepted");
+    setAppliedTextById((prev) => ({
+      ...prev,
+      [suggestion.id]: appliedSource,
+    }));
     setManualOpenIds((prev) => ({ ...prev, [suggestion.id]: false }));
     toast.success(t("toast.appliedSingle"));
+  };
+
+  const handleReapplySuggestion = (suggestion: AssistantSuggestion) => {
+    handleAcceptSuggestion(suggestion, appliedTextById[suggestion.id]);
   };
 
   const handleRejectSuggestion = (suggestionId: string) => {
@@ -224,6 +230,16 @@ export function AIAssistantWindow() {
 
     updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     markSuggestionsStatus(appliedIds, "accepted");
+    setAppliedTextById((prev) => {
+      const next = { ...prev };
+      const appliedSet = new Set(appliedIds);
+      for (const item of selected) {
+        if (appliedSet.has(item.id)) {
+          next[item.id] = item.suggestedText.trim();
+        }
+      }
+      return next;
+    });
     setBatchPreviewOpen(false);
     toast.success(t("toast.appliedBatch", { count: appliedIds.length }));
   };
@@ -649,250 +665,51 @@ export function AIAssistantWindow() {
                 {/* Suggestion Cards */}
                 <div className="space-y-3">
                   {suggestions.map((suggestion) => {
-                    const isPending = suggestion.status === "pending";
                     const isAccepted = suggestion.status === "accepted";
-                    const isRejected = suggestion.status === "rejected";
-                    const manualOpen = Boolean(manualOpenIds[suggestion.id]);
-                    const currentLiveText = getLiveUnitPlainText(
-                      activeResume,
+                    const hasLiveText = Object.hasOwn(
+                      liveTextByTargetId,
                       suggestion.targetId
                     );
+                    const currentLiveText = hasLiveText
+                      ? liveTextByTargetId[suggestion.targetId]
+                      : null;
                     const liveOriginal =
                       currentLiveText ?? suggestion.originalText;
+                    const expectedAppliedText = toAppliedPlainText(
+                      appliedTextById[suggestion.id] ?? suggestion.suggestedText,
+                      suggestion.fieldType
+                    );
                     const needsReapply =
                       isAccepted &&
                       currentLiveText !== null &&
                       normalizeComparisonText(currentLiveText) !==
-                        normalizeComparisonText(suggestion.suggestedText);
+                        normalizeComparisonText(expectedAppliedText);
 
                     return (
-                      <div
+                      <AssistantSuggestionCard
                         key={suggestion.id}
-                        className={cn(
-                          "rounded-xl border p-3.5 space-y-3 transition-colors",
-                          isAccepted &&
-                            "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/15",
-                          isRejected && "border-border/50 bg-muted/20 opacity-75",
-                          isPending && "border-border/80 bg-card"
-                        )}
-                      >
-                        {/* Card header */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge
-                                variant="secondary"
-                                className="text-[10px] px-1.5 py-0 h-5"
-                              >
-                                {suggestion.sectionLabel}
-                              </Badge>
-                              <span className="text-[11px] text-muted-foreground truncate">
-                                {suggestion.itemLabel}
-                              </span>
-                              <Badge
-                                variant="outline"
-                                className="text-[10px] font-mono px-1.5 py-0 h-5"
-                              >
-                                {suggestion.skillId}
-                              </Badge>
-                            </div>
-                            <h4 className="text-xs font-semibold text-foreground leading-snug">
-                              {suggestion.title}
-                            </h4>
-                          </div>
-
-                          {isAccepted && (
-                            <Badge className="bg-emerald-600 text-white text-[10px] shrink-0">
-                              <Check className="h-3 w-3 mr-0.5" />
-                              {t("status.accepted")}
-                            </Badge>
-                          )}
-                          {isRejected && (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] text-muted-foreground shrink-0"
-                            >
-                              {t("status.rejected")}
-                            </Badge>
-                          )}
-                        </div>
-
-                        {suggestion.reason && (
-                          <p className="text-xs text-muted-foreground leading-relaxed">
-                            {suggestion.reason}
-                          </p>
-                        )}
-
-                        {/* Before / After Diff Preview */}
-                        <div className="space-y-2 text-xs">
-                          <div className="rounded-lg border border-red-200/70 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 p-2.5 space-y-1">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">
-                              {t("diff.original")}
-                            </div>
-                            <div className="whitespace-pre-wrap leading-relaxed text-foreground/80">
-                              {isAccepted ? suggestion.originalText : liveOriginal}
-                            </div>
-                          </div>
-                          <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 p-2.5 space-y-1">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                              {t("diff.suggested")}
-                            </div>
-                            <div className="whitespace-pre-wrap leading-relaxed text-foreground">
-                              {suggestion.suggestedText}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Actions */}
-                        {isPending && (
-                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <Button
-                              size="sm"
-                              className="h-7 text-xs px-2.5"
-                              onClick={() => handleAcceptSuggestion(suggestion)}
-                            >
-                              <Check className="h-3.5 w-3.5 mr-1" />
-                              {t("actions.accept")}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs px-2.5"
-                              onClick={() => handleRejectSuggestion(suggestion.id)}
-                            >
-                              <X className="h-3.5 w-3.5 mr-1" />
-                              {t("actions.reject")}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant={manualOpen ? "secondary" : "ghost"}
-                              className="h-7 text-xs px-2.5"
-                              onClick={() => handleToggleManualEdit(suggestion)}
-                            >
-                              <Pencil className="h-3 w-3 mr-1" />
-                              {t("actions.manualEdit")}
-                            </Button>
-                          </div>
-                        )}
-
-                        {isRejected && (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 text-xs px-2 text-muted-foreground"
-                              onClick={() => handleRestoreSuggestion(suggestion.id)}
-                            >
-                              <RotateCcw className="h-3 w-3 mr-1" />
-                              {t("actions.restore")}
-                            </Button>
-                          </div>
-                        )}
-
-                        {isAccepted && needsReapply && (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs px-2.5"
-                              onClick={() => handleAcceptSuggestion(suggestion)}
-                            >
-                              <RotateCcw className="h-3 w-3 mr-1" />
-                              {t("actions.reapply")}
-                            </Button>
-                          </div>
-                        )}
-
-                        {/* Manual Edit Reference / Inline Tweak Box */}
-                        {manualOpen && isPending && (
-                          <div className="rounded-lg border border-border bg-muted/35 p-3 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-medium text-foreground">
-                                {t("manual.title")}
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-6 px-2 text-[11px]"
-                                  onClick={() =>
-                                    handleCopySuggestion(
-                                      manualDrafts[suggestion.id] ??
-                                        suggestion.suggestedText
-                                    )
-                                  }
-                                >
-                                  <Copy className="h-3 w-3 mr-1" />
-                                  {t("manual.copy")}
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-6 px-2 text-[11px]"
-                                  onClick={() =>
-                                    handleLocateSection(suggestion.sectionId)
-                                  }
-                                >
-                                  {t("manual.locateSection")}
-                                  <ChevronRight className="h-3 w-3 ml-0.5" />
-                                </Button>
-                              </div>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              {t("manual.hint")}
-                            </p>
-                            <Textarea
-                              value={
-                                manualDrafts[suggestion.id] ??
-                                suggestion.suggestedText
-                              }
-                              onChange={(e) =>
-                                setManualDrafts((prev) => ({
-                                  ...prev,
-                                  [suggestion.id]: e.target.value,
-                                }))
-                              }
-                              rows={4}
-                              className="text-xs leading-relaxed bg-background"
-                            />
-                            <div className="flex items-center justify-end gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs"
-                                onClick={() =>
-                                  setManualOpenIds((prev) => ({
-                                    ...prev,
-                                    [suggestion.id]: false,
-                                  }))
-                                }
-                              >
-                                {t("cancel")}
-                              </Button>
-                              <Button
-                                size="sm"
-                                className="h-7 text-xs"
-                                disabled={
-                                  !(
-                                    manualDrafts[suggestion.id] ??
-                                    suggestion.suggestedText
-                                  ).trim()
-                                }
-                                onClick={() =>
-                                  handleAcceptSuggestion(
-                                    suggestion,
-                                    manualDrafts[suggestion.id] ??
-                                      suggestion.suggestedText
-                                  )
-                                }
-                              >
-                                <Check className="h-3.5 w-3.5 mr-1" />
-                                {t("manual.applyEdited")}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                        suggestion={suggestion}
+                        liveOriginal={liveOriginal}
+                        needsReapply={needsReapply}
+                        manualOpen={Boolean(manualOpenIds[suggestion.id])}
+                        manualDraft={
+                          manualDrafts[suggestion.id] ?? suggestion.suggestedText
+                        }
+                        t={t}
+                        onAccept={handleAcceptSuggestion}
+                        onReapply={handleReapplySuggestion}
+                        onReject={handleRejectSuggestion}
+                        onRestore={handleRestoreSuggestion}
+                        onToggleManualEdit={handleToggleManualEdit}
+                        onManualDraftChange={(id, value) =>
+                          setManualDrafts((prev) => ({ ...prev, [id]: value }))
+                        }
+                        onCloseManualEdit={(id) =>
+                          setManualOpenIds((prev) => ({ ...prev, [id]: false }))
+                        }
+                        onCopy={(text) => void handleCopySuggestion(text)}
+                        onLocateSection={handleLocateSection}
+                      />
                     );
                   })}
                 </div>
@@ -902,122 +719,20 @@ export function AIAssistantWindow() {
         </SheetContent>
       </Sheet>
 
-      {/* Batch Preview & Confirmation Dialog */}
-      <Dialog open={batchPreviewOpen} onOpenChange={setBatchPreviewOpen}>
-        <DialogContent
-          overlayClassName="z-[70]"
-          className="z-[70] w-[92vw] sm:max-w-[760px] max-h-[85vh] flex flex-col"
-        >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <Layers className="h-4 w-4 text-primary" />
-              {t("batchDialog.title")}
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
-              {t("batchDialog.description")}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex items-center justify-between py-1 border-b border-border/60 text-xs">
-            <span className="text-muted-foreground">
-              {t("batchDialog.selectedCount", {
-                selected: batchSelectedIds.length,
-                total: pendingSuggestions.length,
-              })}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-xs"
-                onClick={() =>
-                  setBatchSelectedIds(pendingSuggestions.map((s) => s.id))
-                }
-              >
-                {t("batchDialog.selectAll")}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-xs"
-                onClick={() => setBatchSelectedIds([])}
-              >
-                {t("batchDialog.clearAll")}
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1 py-1">
-            {pendingSuggestions.map((suggestion) => {
-              const checked = batchSelectedIds.includes(suggestion.id);
-              const liveOriginal =
-                getLiveUnitPlainText(activeResume, suggestion.targetId) ??
-                suggestion.originalText;
-              return (
-                <label
-                  key={suggestion.id}
-                  className={cn(
-                    "block rounded-lg border p-3 space-y-2 cursor-pointer transition-colors",
-                    checked
-                      ? "border-primary/60 bg-primary/[0.03]"
-                      : "border-border/70 bg-muted/20 opacity-75"
-                  )}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleBatchSelection(suggestion.id)}
-                      className="h-4 w-4 rounded border-border accent-primary shrink-0"
-                    />
-                    <Badge variant="secondary" className="text-[10px]">
-                      {suggestion.sectionLabel}
-                    </Badge>
-                    <span className="text-xs font-medium text-foreground truncate">
-                      {suggestion.itemLabel} — {suggestion.title}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-6 text-xs">
-                    <div className="rounded-md border border-red-200/70 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/20 p-2 whitespace-pre-wrap leading-relaxed text-foreground/75">
-                      <div className="text-[10px] font-semibold text-red-700 dark:text-red-300 mb-1">
-                        {t("diff.original")}
-                      </div>
-                      {liveOriginal}
-                    </div>
-                    <div className="rounded-md border border-emerald-200/70 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-2 whitespace-pre-wrap leading-relaxed text-foreground">
-                      <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 mb-1 flex items-center gap-1">
-                        <ArrowRight className="h-3 w-3" />
-                        {t("diff.suggested")}
-                      </div>
-                      {suggestion.suggestedText}
-                    </div>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-
-          <DialogFooter className="pt-2 border-t border-border/60 gap-2 sm:gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setBatchPreviewOpen(false)}
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={batchSelectedIds.length === 0}
-              onClick={handleConfirmBatchApply}
-            >
-              <CheckCheck className="h-4 w-4 mr-1.5" />
-              {t("batchDialog.confirmApply", {
-                count: batchSelectedIds.length,
-              })}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AssistantBatchPreviewDialog
+        open={batchPreviewOpen}
+        onOpenChange={setBatchPreviewOpen}
+        pendingSuggestions={pendingSuggestions}
+        selectedIds={batchSelectedIds}
+        liveTextByTargetId={liveTextByTargetId}
+        t={t}
+        onSelectAll={() =>
+          setBatchSelectedIds(pendingSuggestions.map((s) => s.id))
+        }
+        onClearAll={() => setBatchSelectedIds([])}
+        onToggleSelection={toggleBatchSelection}
+        onConfirmApply={handleConfirmBatchApply}
+      />
     </>
   );
 }

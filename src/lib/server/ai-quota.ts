@@ -302,3 +302,27 @@ export function recordOfficialAIUsage(
     reservedInputTokens,
   );
 }
+
+/**
+ * Releases a previously reserved input token budget when an upstream call fails
+ * before completing, so transient outages or aborted requests never consume a
+ * user's daily quota.
+ */
+export function releaseOfficialAIQuotaReservation(
+  userId: string,
+  reservedInputTokens: number,
+  dateUtc?: string
+): void {
+  const tokens = Math.max(0, Math.floor(reservedInputTokens));
+  if (tokens <= 0) return;
+  const db = getDb();
+  const targetDate = dateUtc ?? getUtcDateKey();
+  const updatedAt = new Date().toISOString();
+  db.prepare(
+    `UPDATE ai_usage_daily
+     SET input_tokens = MAX(0, input_tokens - ?),
+         total_input_tokens = MAX(0, total_input_tokens - ?),
+         updated_at = ?
+     WHERE user_id = ? AND date_utc = ?`
+  ).run(tokens, tokens, updatedAt, userId, targetDate);
+}

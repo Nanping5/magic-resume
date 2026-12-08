@@ -270,6 +270,19 @@ export function normalizeAssistantValue(
   return blocks.join("");
 }
 
+/**
+ * Returns the plain-text representation that will live in the resume after
+ * `suggestedText` is normalized and applied, allowing accurate undo/drift
+ * comparison even when the suggestion contains bold markers, links, or lists.
+ */
+export function toAppliedPlainText(
+  suggestedText: string,
+  fieldType: "text" | "html"
+): string {
+  const normalized = normalizeAssistantValue(suggestedText, fieldType);
+  return fieldType === "html" ? htmlToPlainText(normalized) : normalized;
+}
+
 function getSectionTitleMap(resume: ResumeData): Record<string, string> {
   const map: Record<string, string> = {};
   for (const section of resume.menuSections || []) {
