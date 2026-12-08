@@ -6,13 +6,36 @@ import type { Translator } from "@/i18n/compat/utils";
 import { validateImageDataUrlList } from "./image-import";
 import { validateMarkdownInput } from "./markdown-import";
 
-export async function requestPdfImport(connection: PdfImportConnection, images: string[], test = false, signal?: AbortSignal) {
-  return requestResumeImport(connection, { images, test }, signal);
+export async function requestPdfImport(
+  connection: PdfImportConnection,
+  images: string[],
+  test = false,
+  signal?: AbortSignal,
+  options?: { skipMineru?: boolean }
+) {
+  return requestResumeImport(
+    connection,
+    { images, test, ...(options?.skipMineru ? { skipMineru: true } : {}) },
+    signal
+  );
 }
 
-export async function requestImageImport(connection: PdfImportConnection, images: string[], signal?: AbortSignal) {
+export async function requestImageImport(
+  connection: PdfImportConnection,
+  images: string[],
+  signal?: AbortSignal,
+  options?: { skipMineru?: boolean }
+) {
   const validatedImages = validateImageDataUrlList(images, MAX_PDF_REQUEST_BYTES);
-  return requestResumeImport(connection, { format: "image", images: validatedImages }, signal);
+  return requestResumeImport(
+    connection,
+    {
+      format: "image",
+      images: validatedImages,
+      ...(options?.skipMineru ? { skipMineru: true } : {}),
+    },
+    signal
+  );
 }
 
 export function normalizePdfDataUrl(dataUrl: string): string {
@@ -29,14 +52,37 @@ export function normalizePdfDataUrl(dataUrl: string): string {
 export function canSendNativePdfRequest(
   connection: PdfImportConnection,
   pdfData: string,
-  fileName: string
+  fileName: string,
+  options?: { preferMineru?: boolean }
 ): boolean {
-  const body = JSON.stringify({ ...connection, format: "pdf", pdfData, fileName });
+  const body = JSON.stringify({
+    ...connection,
+    format: "pdf",
+    pdfData,
+    fileName,
+    ...(options?.preferMineru ? { preferMineru: true } : {}),
+  });
   return new TextEncoder().encode(body).byteLength <= MAX_PDF_REQUEST_BYTES;
 }
 
-export async function requestNativePdfImport(connection: PdfImportConnection, pdfData: string, fileName: string, signal?: AbortSignal) {
-  return requestResumeImport(connection, { format: "pdf", pdfData: normalizePdfDataUrl(pdfData), fileName }, signal);
+export async function requestNativePdfImport(
+  connection: PdfImportConnection,
+  pdfData: string,
+  fileName: string,
+  signal?: AbortSignal,
+  options?: { preferMineru?: boolean; skipMineru?: boolean }
+) {
+  return requestResumeImport(
+    connection,
+    {
+      format: "pdf",
+      pdfData: normalizePdfDataUrl(pdfData),
+      fileName,
+      ...(options?.preferMineru ? { preferMineru: true } : {}),
+      ...(options?.skipMineru ? { skipMineru: true } : {}),
+    },
+    signal
+  );
 }
 
 export async function requestMarkdownImport(connection: PdfImportConnection, markdown: string, signal?: AbortSignal) {

@@ -13,6 +13,7 @@ import {
 } from "../../config/ai-models";
 import { ResumeImportError } from "../resume-import-schema";
 import { getOfficialAIQuotaStatus } from "./ai-quota";
+import { isMinerUEnabled } from "./mineru";
 
 export const OFFICIAL_DEFAULT_MODEL_SLOT = "official:default";
 export const OFFICIAL_TEXT_MODEL_SLOT = "official:text";
@@ -65,6 +66,7 @@ export interface OfficialAIPublicStatus {
   models: OfficialAIPublicModel[];
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
+  mineruEnabled?: boolean;
   quota?: {
     userUsed: number;
     userLimit: number;
@@ -268,6 +270,7 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
  */
 export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
   const config = loadOfficialAIConfig();
+  const mineruEnabled = isMinerUEnabled();
   if (!config.enabled) {
     return {
       enabled: false,
@@ -276,6 +279,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
       models: [],
       defaultTextModelId: null,
       defaultPdfModelId: null,
+      mineruEnabled,
     };
   }
 
@@ -301,6 +305,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
       ],
       defaultTextModelId: id,
       defaultPdfModelId: supportsPdf ? id : null,
+      mineruEnabled,
     };
   }
 
@@ -336,6 +341,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
     models,
     defaultTextModelId: OFFICIAL_TEXT_MODEL_SLOT,
     defaultPdfModelId,
+    mineruEnabled,
   };
 }
 

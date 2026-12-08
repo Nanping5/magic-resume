@@ -333,16 +333,28 @@ export const ResumeWorkbench = () => {
         if (!isPdfMagicBytes(headerBytes)) throw new ResumeImportError("invalidPdf");
 
         const pdfMode = getModelPdfMode(pdfConnection);
+        const mineruEnabled = Boolean(aiConfig.officialAI.mineruEnabled);
         const connection = toAIConnection(pdfConnection);
         let data;
-        if (pdfMode === "native") {
+        if (pdfMode === "native" || mineruEnabled) {
             const pdfData = await readPdfAsDataUrl(file);
-            if (canSendNativePdfRequest(connection, pdfData, file.name)) {
-                data = await requestNativePdfImport(
-                    connection,
-                    pdfData,
-                    file.name
-                );
+            if (canSendNativePdfRequest(connection, pdfData, file.name, { preferMineru: mineruEnabled })) {
+                try {
+                    data = await requestNativePdfImport(
+                        connection,
+                        pdfData,
+                        file.name,
+                        undefined,
+                        { preferMineru: mineruEnabled }
+                    );
+                } catch (error) {
+                    if (error instanceof ResumeImportError && error.code === "mineruFallbackRequired") {
+                        const images = await extractImagesFromPdf(file);
+                        data = await requestPdfImport(connection, images, false, undefined, { skipMineru: true });
+                    } else {
+                        throw error;
+                    }
+                }
             } else {
                 const images = await extractImagesFromPdf(file);
                 data = await requestPdfImport(connection, images);

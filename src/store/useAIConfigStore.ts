@@ -40,6 +40,7 @@ export interface OfficialAIPublicStatus {
   models: OfficialAIPublicModel[];
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
+  mineruEnabled?: boolean;
   quota?: {
     userUsed: number;
     userLimit: number;
@@ -61,6 +62,7 @@ const EMPTY_OFFICIAL_AI: OfficialAIPublicStatus = {
   models: [],
   defaultTextModelId: null,
   defaultPdfModelId: null,
+  mineruEnabled: false,
 };
 
 interface AIConfigState extends AISettingsData {
