@@ -185,6 +185,136 @@ function readZipEntryBuffer(
   );
 }
 
+const PAGE_NUMBER_TEXT_RE =
+  /^(?:(?:page|p\.?)\s*)?\d+(?:\s*(?:of|[/／\-|])\s*\d+)?$|^-\s*\d+\s*-$|^第\s*\d+\s*页(?:\s*[/／|]?\s*共\s*\d+\s*页?|\s*[/／|]\s*\d+)?$/i;
+const MAX_LAYOUT_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_RECOVERED_DISCARDED_CHARS = 8_000;
+
+function normalizeExtractedLine(line: string): string {
+  return line.replace(/\s+/g, " ").trim();
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function extractBlockLines(block: unknown): string[] {
+  const rec = asRecord(block);
+  if (!rec || !Array.isArray(rec.lines)) return [];
+
+  const lines: string[] = [];
+  for (const rawLine of rec.lines) {
+    const lineRec = asRecord(rawLine);
+    if (!lineRec || !Array.isArray(lineRec.spans)) continue;
+    const parts: string[] = [];
+    for (const rawSpan of lineRec.spans) {
+      const spanRec = asRecord(rawSpan);
+      if (!spanRec) continue;
+      const text =
+        typeof spanRec.content === "string"
+          ? spanRec.content
+          : typeof spanRec.text === "string"
+            ? spanRec.text
+            : "";
+      const cleaned = normalizeExtractedLine(text);
+      if (cleaned) parts.push(cleaned);
+    }
+    const joined = normalizeExtractedLine(parts.join(" "));
+    if (joined) lines.push(joined);
+  }
+  return lines;
+}
+
+function findCompanionLayoutEntry(
+  entries: ZipCentralEntry[],
+  mdEntryName: string
+): ZipCentralEntry | undefined {
+  const slashIdx = mdEntryName.lastIndexOf("/");
+  const prefix = slashIdx >= 0 ? mdEntryName.slice(0, slashIdx + 1).toLowerCase() : "";
+  const layoutEntries = entries.filter(
+    (entry) => entry.fileName.split("/").pop()?.toLowerCase() === "layout.json"
+  );
+  if (layoutEntries.length === 0) return undefined;
+  return (
+    layoutEntries.find((entry) => entry.fileName.toLowerCase().startsWith(prefix)) ??
+    layoutEntries[0]
+  );
+}
+
+/**
+ * MinerU's document parser frequently classifies a resume's top banner
+ * (candidate name, job title, phone, email, links) as a page `header` inside
+ * `layout.json -> pdf_info[].discarded_blocks` and omits it from `full.md`.
+ * Recover non-page-number header/footer lines so contact info is preserved.
+ */
+function recoverDiscardedBlocks(
+  zipBuffer: Buffer,
+  entries: ZipCentralEntry[],
+  mdEntryName: string,
+  markdown: string,
+  maxOutputBytes: number
+): { headerLines: string[]; footerLines: string[] } {
+  const layoutEntry = findCompanionLayoutEntry(entries, mdEntryName);
+  if (!layoutEntry) return { headerLines: [], footerLines: [] };
+
+  const maxLayoutBytes = Math.min(Math.max(maxOutputBytes * 4, 2 * 1024 * 1024), MAX_LAYOUT_JSON_BYTES);
+  if (layoutEntry.uncompressedSize > maxLayoutBytes) {
+    return { headerLines: [], footerLines: [] };
+  }
+
+  let parsed: unknown;
+  try {
+    const raw = readZipEntryBuffer(zipBuffer, layoutEntry, maxLayoutBytes);
+    parsed = JSON.parse(raw.toString("utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return { headerLines: [], footerLines: [] };
+  }
+
+  const root = asRecord(parsed);
+  if (!root || !Array.isArray(root.pdf_info)) {
+    return { headerLines: [], footerLines: [] };
+  }
+
+  const pages = [...root.pdf_info]
+    .map((p, index) => ({ page: asRecord(p), index }))
+    .filter((item): item is { page: Record<string, unknown>; index: number } => item.page !== null)
+    .sort((a, b) => {
+      const idxA = typeof a.page.page_idx === "number" ? a.page.page_idx : a.index;
+      const idxB = typeof b.page.page_idx === "number" ? b.page.page_idx : b.index;
+      return idxA - idxB;
+    });
+
+  const normalizedMarkdown = normalizeExtractedLine(markdown);
+  const seen = new Set<string>();
+  const headerLines: string[] = [];
+  const footerLines: string[] = [];
+  let recoveredChars = 0;
+
+  for (const { page } of pages) {
+    if (!Array.isArray(page.discarded_blocks)) continue;
+    for (const rawBlock of page.discarded_blocks) {
+      const block = asRecord(rawBlock);
+      if (!block) continue;
+      const blockType = typeof block.type === "string" ? block.type.toLowerCase() : "";
+      if (blockType !== "header" && blockType !== "footer") continue;
+
+      for (const line of extractBlockLines(block)) {
+        if (PAGE_NUMBER_TEXT_RE.test(line)) continue;
+        if (seen.has(line) || normalizedMarkdown.includes(line)) continue;
+        if (recoveredChars + line.length > MAX_RECOVERED_DISCARDED_CHARS) break;
+        seen.add(line);
+        recoveredChars += line.length;
+        if (blockType === "header") headerLines.push(line);
+        else footerLines.push(line);
+      }
+    }
+  }
+
+  return { headerLines, footerLines };
+}
+
 /**
  * Safely extracts the primary Markdown document (`full.md`, or the largest `.md`
  * file as fallback) from a MinerU result ZIP archive purely in memory.
@@ -214,7 +344,20 @@ export function extractMarkdownFromZip(
     [...mdEntries].sort((a, b) => b.uncompressedSize - a.uncompressedSize)[0];
 
   const rawBytes = readZipEntryBuffer(zipBuffer, target, maxOutputBytes);
-  const markdown = rawBytes.toString("utf8").replace(/^\uFEFF/, "");
+  const bodyMarkdown = rawBytes.toString("utf8").replace(/^\uFEFF/, "");
+  const { headerLines, footerLines } = recoverDiscardedBlocks(
+    zipBuffer,
+    entries,
+    target.fileName,
+    bodyMarkdown,
+    maxOutputBytes
+  );
+
+  const sections: string[] = [];
+  if (headerLines.length > 0) sections.push(headerLines.join("\n"));
+  if (bodyMarkdown.trim()) sections.push(bodyMarkdown.trim());
+  if (footerLines.length > 0) sections.push(footerLines.join("\n"));
+  const markdown = sections.length > 0 ? sections.join("\n\n") : bodyMarkdown;
 
   return {
     fileName: target.fileName,

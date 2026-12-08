@@ -169,6 +169,72 @@ test("extractMarkdownFromZip extracts stored and deflated full.md and ignores un
   assert.equal(extractMarkdownFromZip(fallbackZip).fileName, "resume_extracted.md");
 });
 
+test("extractMarkdownFromZip recovers resume header/footer from layout.json discarded_blocks without page numbers or duplicates", () => {
+  const layoutJson = {
+    pdf_info: [
+      {
+        page_idx: 1,
+        discarded_blocks: [
+          {
+            type: "header",
+            lines: [{ spans: [{ content: "林知行" }] }], // duplicate across pages
+          },
+          {
+            type: "footer",
+            lines: [{ spans: [{ content: "Page 2 of 2" }] }],
+          },
+        ],
+      },
+      {
+        page_idx: 0,
+        discarded_blocks: [
+          {
+            type: "header",
+            lines: [
+              { spans: [{ content: "林知行" }] },
+              { spans: [{ content: "高级后端工程师" }] },
+              { spans: [{ content: "138-0013-8000 | lin@example.com" }] },
+            ],
+          },
+          {
+            type: "page_number",
+            lines: [{ spans: [{ content: "1" }] }],
+          },
+          {
+            type: "footer",
+            lines: [
+              { spans: [{ content: "第 1 页 / 共 2 页" }] },
+              { spans: [{ content: "GitHub: https://github.com/linzhixing" }] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const zipWithDiscardedHeader = buildZip([
+    { name: "full.md", content: "## 教育背景\n复旦大学 计算机科学", deflate: true },
+    { name: "layout.json", content: JSON.stringify(layoutJson), deflate: true },
+  ]);
+
+  const extracted = extractMarkdownFromZip(zipWithDiscardedHeader);
+  assert.equal(
+    extracted.markdown,
+    [
+      "林知行\n高级后端工程师\n138-0013-8000 | lin@example.com",
+      "## 教育背景\n复旦大学 计算机科学",
+      "GitHub: https://github.com/linzhixing",
+    ].join("\n\n")
+  );
+
+  // Corrupt layout.json must not fail valid full.md extraction
+  const corruptLayoutZip = buildZip([
+    { name: "full.md", content: "# 陈晨\n后端工程师", deflate: true },
+    { name: "layout.json", content: "{corrupt json", deflate: true },
+  ]);
+  assert.equal(extractMarkdownFromZip(corruptLayoutZip).markdown, "# 陈晨\n后端工程师");
+});
+
 test("extractMarkdownFromZip rejects corrupt ZIPs, missing markdown, and ZIP bombs", () => {
   assert.throws(
     () => extractMarkdownFromZip(Buffer.from("not a zip")),
