@@ -470,7 +470,7 @@ const RichEditorToolbar = React.memo(
     return (
       <div
         className={cn(
-          "border-b px-2 py-1.5 flex flex-wrap items-center gap-3",
+          "border-b px-2 py-1.5 flex flex-wrap items-center gap-1.5 sm:gap-3",
           "bg-background dark:bg-secondary/50 dark:border-border"
         )}
       >

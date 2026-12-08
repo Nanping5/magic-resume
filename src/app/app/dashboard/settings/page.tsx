@@ -6,10 +6,10 @@ const SettingsPage = () => {
   const t = useTranslations();
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:px-6">
-      <header className="mb-8">
-        <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+    <div className="mx-auto w-full max-w-[1600px] px-3.5 py-5 sm:px-6 sm:py-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+      <header className="mb-5 sm:mb-8">
+        <div className="flex min-h-[44px] sm:min-h-[50px] flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
             {t("dashboard.settings.title")}
           </h1>
         </div>

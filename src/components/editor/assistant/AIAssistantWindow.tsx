@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useResumeStore } from "@/store/useResumeStore";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
 import { useAIAssistantStore } from "@/store/useAIAssistantStore";
@@ -63,6 +64,7 @@ export function AIAssistantWindow() {
   const t = useTranslations("aiAssistant");
   const locale = useLocale();
   const router = useRouter();
+  const isMobile = useIsMobile();
 
   const activeResume = useResumeStore((state) => state.activeResume);
   const updateResume = useResumeStore((state) => state.updateResume);
@@ -300,10 +302,15 @@ export function AIAssistantWindow() {
           side="right"
           onInteractOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
-          className="z-[45] w-[95vw] sm:w-[520px] sm:max-w-[540px] p-0 flex flex-col border-l border-border/80 shadow-2xl bg-background"
+          className={cn(
+            "z-[45] p-0 flex flex-col border-l border-border/80 shadow-2xl bg-white dark:bg-background",
+            isMobile
+              ? "inset-0 h-[100dvh] w-full max-w-none sm:max-w-none"
+              : "inset-y-auto top-16 bottom-0 left-auto right-0 h-[calc(100dvh-4rem)] w-[500px] lg:w-[520px] max-w-[540px] sm:max-w-[540px]"
+          )}
         >
           {/* Header */}
-          <SheetHeader className="px-5 py-4 border-b border-border/70 shrink-0 space-y-1 text-left">
+          <SheetHeader className="px-4 sm:px-5 py-3 sm:py-4 border-b border-border/70 shrink-0 space-y-1 text-left">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-foreground text-background text-[11px] font-bold tracking-tight">
@@ -324,7 +331,7 @@ export function AIAssistantWindow() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0"
+                className="h-9 w-9 sm:h-8 sm:w-8 shrink-0"
                 onClick={closeAssistant}
                 aria-label={t("close")}
               >
@@ -337,7 +344,7 @@ export function AIAssistantWindow() {
           </SheetHeader>
 
           {/* Main scrollable body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-4">
             {/* Active AI Model status strip */}
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-xs">
               {textModel ? (

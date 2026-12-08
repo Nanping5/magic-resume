@@ -124,7 +124,7 @@ export function MarkdownImportDialog({
     >
       <DialogContent
         aria-describedby={undefined}
-        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden border border-border/80 bg-background p-6 shadow-[0_24px_64px_-16px_rgba(28,28,24,0.14)] dark:border-border/70 dark:shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65)] sm:max-w-[600px] sm:rounded-2xl"
+        className="flex w-[94vw] max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-2xl border border-border/80 bg-white dark:bg-background p-4 sm:p-6 shadow-[0_24px_64px_-16px_rgba(28,28,24,0.14)] dark:border-border/70 dark:shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65)] sm:max-w-[600px]"
       >
         <DialogHeader className="text-left">
           <DialogTitle className="text-lg font-semibold tracking-tight text-foreground">
@@ -196,7 +196,7 @@ export function MarkdownImportDialog({
             placeholder={t(
               "dashboard.resumes.importDialog.markdownPlaceholder"
             )}
-            className="min-h-[240px] flex-1 resize-none rounded-none border-0 bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:min-h-[280px]"
+            className="min-h-[140px] flex-1 resize-none rounded-none border-0 bg-transparent px-3.5 py-2.5 sm:px-4 sm:py-3 font-mono text-[13px] leading-relaxed shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:min-h-[260px]"
             onChange={(event) => {
               fileRevision.current++;
               setText(event.target.value);

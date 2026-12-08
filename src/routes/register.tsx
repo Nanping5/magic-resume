@@ -315,7 +315,7 @@ function RegisterPage() {
           <Label htmlFor="register-captcha" className="text-sm font-medium text-neutral-800">
             {t("captcha")}
           </Label>
-          <div className="flex items-stretch gap-2.5">
+          <div className="flex items-stretch gap-2 sm:gap-2.5">
             <Input
               id="register-captcha"
               name="captchaCode"
@@ -332,7 +332,7 @@ function RegisterPage() {
               }}
               placeholder={t("captchaPlaceholder")}
               aria-invalid={Boolean(fieldErrors.captchaCode)}
-              className="h-11 flex-1 rounded-lg border-neutral-300 bg-white uppercase tracking-widest text-[#171717]"
+              className="h-11 min-w-0 flex-1 rounded-lg border-neutral-300 bg-white uppercase tracking-widest text-[#171717]"
             />
             <button
               type="button"
@@ -340,7 +340,7 @@ function RegisterPage() {
               disabled={captchaLoading}
               title={t("captchaRefresh")}
               aria-label={t("captchaRefresh")}
-              className="relative flex h-11 w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-300 bg-neutral-100 hover:border-neutral-400 transition-colors cursor-pointer"
+              className="relative flex h-11 w-[112px] sm:w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-300 bg-neutral-100 hover:border-neutral-400 transition-colors cursor-pointer"
             >
               {captchaImage ? (
                 <img

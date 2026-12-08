@@ -661,10 +661,10 @@ export default function AISettingsPage() {
   ).length;
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:px-6">
-      <header className="mb-8">
-        <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+    <div className="mx-auto w-full max-w-[1600px] px-3.5 py-5 sm:px-6 sm:py-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+      <header className="mb-5 sm:mb-8">
+        <div className="flex min-h-[44px] sm:min-h-[50px] flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
             {t("title")}
           </h1>
           <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-white/60 px-3 py-1.5 text-xs text-muted-foreground dark:bg-secondary/50">
@@ -721,7 +721,7 @@ export default function AISettingsPage() {
                       setModelListOpen(false);
                     }}
                     className={cn(
-                      "group relative flex w-48 shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.985] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2 md:w-full",
+                      "group relative flex w-40 sm:w-44 shrink-0 items-center gap-2.5 sm:gap-3 rounded-xl px-3 py-2.5 sm:py-3 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.985] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2 md:w-full",
                       active
                         ? "border border-border/70 bg-white text-foreground shadow-[0_1px_2px_rgba(28,28,24,0.04),0_3px_8px_rgba(28,28,24,0.035)] dark:bg-secondary"
                         : "border border-transparent text-foreground/75 hover:bg-secondary/50 hover:text-foreground",
@@ -771,7 +771,7 @@ export default function AISettingsPage() {
           </aside>
 
           {/* Right Workspace */}
-          <div className="min-w-0 p-6 sm:p-8">
+          <div className="min-w-0 p-4 sm:p-6 md:p-8">
             {/* Header of Active Provider */}
             <div
               data-testid="provider-header"

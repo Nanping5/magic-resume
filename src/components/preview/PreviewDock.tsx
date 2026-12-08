@@ -154,7 +154,13 @@ const PreviewDock = ({
 
   return (
     <>
-      <div className="hidden md:flex flex-col items-center fixed top-1/2 right-3 transform -translate-y-1/2 z-[50]">
+      <div
+        aria-hidden={isAssistantOpen}
+        className={cn(
+          "hidden md:flex flex-col items-center fixed top-1/2 right-3 transform -translate-y-1/2 z-[40] transition-all duration-200",
+          isAssistantOpen && "opacity-0 pointer-events-none translate-x-3"
+        )}
+      >
         <TooltipProvider delayDuration={0}>
           <Dock className="bg-background/80 border border-border/40 shadow-xl mb-0">
             <div className="flex flex-col gap-2">
@@ -294,7 +300,7 @@ const PreviewDock = ({
               <div className="w-full h-[1px] bg-border" />
               <div className="relative flex items-center justify-center">
                 <AnimatePresence>
-                  {showSidebarGuide && (
+                  {showSidebarGuide && !isAssistantOpen && (
                     <div className="absolute right-[calc(100%+16px)] top-1/2 -translate-y-1/2 z-[55]">
                       <motion.div
                         role="dialog"

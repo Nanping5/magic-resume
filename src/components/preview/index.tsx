@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_TEMPLATES } from "@/config";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { getPageContentHeight, RESUME_LAYOUT_CSS } from "@/utils/resumeLayout";
 import ResumeTemplateComponent from "../templates";
 
 interface PreviewPanelProps {
+  isMobile?: boolean;
   sidePanelCollapsed: boolean;
   editPanelCollapsed: boolean;
   previewPanelCollapsed: boolean;
@@ -18,6 +19,9 @@ interface PreviewPanelProps {
   toggleEditPanel: () => void;
   togglePreviewPanel: () => void;
 }
+
+const A4_WIDTH_PX = 793.700787;
+const A4_MIN_HEIGHT_PX = 1122.519685;
 
 const PageBreakLine = React.memo(
   ({
@@ -55,6 +59,7 @@ PageBreakLine.displayName = "PageBreakLine";
 const PreviewPanel = React.forwardRef<HTMLDivElement, PreviewPanelProps>(
   (
     {
+      isMobile = false,
       sidePanelCollapsed,
       editPanelCollapsed,
       previewPanelCollapsed,
@@ -81,8 +86,45 @@ const PreviewPanel = React.forwardRef<HTMLDivElement, PreviewPanelProps>(
     const previewRef = useRef<HTMLDivElement>(null);
     const internalResumeContentRef = useRef<HTMLDivElement>(null);
     const resumeContentRef = (ref as React.MutableRefObject<HTMLDivElement>) || internalResumeContentRef;
+    const [mobileScale, setMobileScale] = useState(0.45);
+    const [measuredPageHeight, setMeasuredPageHeight] = useState(A4_MIN_HEIGHT_PX);
     const pagePadding = activeResume?.globalSettings?.pagePadding || 0;
     const autoOnePageEnabled = activeResume?.globalSettings?.autoOnePage || false;
+
+    useEffect(() => {
+      if (!isMobile) return;
+      const container = previewRef.current;
+      if (!container) return;
+
+      const updateScale = (width: number) => {
+        if (width <= 0) return;
+        const availWidth = Math.max(240, width - 24);
+        setMobileScale(Math.min(1, availWidth / A4_WIDTH_PX));
+      };
+
+      updateScale(container.clientWidth);
+      const observer = new ResizeObserver((entries) => {
+        updateScale(entries[0]?.contentRect.width ?? container.clientWidth);
+      });
+      observer.observe(container);
+      return () => observer.disconnect();
+    }, [isMobile]);
+
+    useEffect(() => {
+      if (!isMobile) return;
+      const sheet = startRef.current;
+      if (!sheet) return;
+
+      const updateHeight = () => {
+        const nextHeight = Math.max(A4_MIN_HEIGHT_PX, sheet.offsetHeight || 0);
+        setMeasuredPageHeight(nextHeight);
+      };
+
+      updateHeight();
+      const observer = new ResizeObserver(updateHeight);
+      observer.observe(sheet);
+      return () => observer.disconnect();
+    }, [isMobile, activeResume?.id, activeResume?.templateId]);
 
     const { contentHeight, scaleFactor, pageCount, cannotFit } = useAutoOnePage({
       contentRef: resumeContentRef,
@@ -126,111 +168,140 @@ const PreviewPanel = React.forwardRef<HTMLDivElement, PreviewPanelProps>(
       setActiveSection(sectionId);
     };
 
+    const resumeSheet = (
+      <div
+        ref={startRef}
+        className={cn(
+          "w-[210mm] min-w-[210mm] min-h-[297mm]",
+          "bg-white",
+          "shadow-lg",
+          "relative mx-auto self-start"
+        )}
+      >
+        <div
+          ref={resumeContentRef}
+          id="resume-preview"
+          data-resume-document
+          data-auto-one-page={autoOnePageEnabled}
+          data-page-count={pageCount}
+          onClickCapture={handlePreviewClickCapture}
+          style={{
+            fontFamily: selectedFontFamily,
+            padding: `${pagePadding}px`,
+            width: "100%",
+          }}
+          className="relative"
+        >
+          <style jsx global>{`
+          .grammar-error {
+            cursor: help;
+            border-bottom: 2px dashed;
+            transition: background-color 0.2s ease;
+          }
+
+          .grammar-error.spelling {
+            border-color: #ef4444;
+          }
+
+          .grammar-error.grammar {
+            border-color: #f59e0b;
+          }
+
+          .grammar-error:hover {
+            background-color: rgba(239, 68, 68, 0.1);
+          }
+
+          /* 使用属性选择器匹配所有active-*类 */
+          .grammar-error[class*="active-"] {
+            animation: highlight 2s ease-in-out;
+          }
+
+          @keyframes highlight {
+            0% {
+              background-color: transparent;
+            }
+            20% {
+              background-color: rgba(239, 68, 68, 0.2);
+            }
+            80% {
+              background-color: rgba(239, 68, 68, 0.2);
+            }
+            100% {
+              background-color: transparent;
+            }
+          }
+        `}</style>
+          <style>{RESUME_LAYOUT_CSS}</style>
+          <div data-resume-content style={{ width: "100%", display: "flow-root", zoom: scaleFactor }}>
+            <ResumeTemplateComponent data={activeResume} template={template} />
+          </div>
+          {contentHeight > 0 && (
+            <>
+              <div>
+                {Array.from(
+                  { length: Math.min(pageBreakCount, 20) },
+                  (_, i) => {
+                    const pageNumber = i + 1;
+
+                    const pageLinePosition =
+                      pagePadding + pageNumber * contentPerPagePx;
+
+                    if (pageLinePosition <= contentHeight) {
+                      return (
+                        <PageBreakLine
+                          key={`page-break-${pageNumber}`}
+                          pageNumber={pageNumber}
+                          contentPerPagePx={contentPerPagePx}
+                          pagePadding={pagePadding}
+                        />
+                      );
+                    }
+                    return null;
+                  }
+                ).filter(Boolean)}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+
     return (
       <div
         ref={previewRef}
-        className="relative w-full h-full bg-gray-100 dark:bg-background"
+        className={cn(
+          "relative w-full bg-gray-100 dark:bg-background",
+          isMobile ? "min-h-full overflow-x-hidden" : "h-full"
+        )}
         style={{
           fontFamily: selectedFontFamily,
         }}
       >
-        <div className="py-4 ml-4 px-4 min-h-screen flex justify-center scale-[58%] origin-top md:scale-90 md:origin-top-left">
-          <div
-            ref={startRef}
-            className={cn(
-              "w-[210mm] min-w-[210mm] min-h-[297mm]",
-              "bg-white",
-              "shadow-lg",
-              "relative mx-auto self-start"
-            )}
-          >
+        {isMobile ? (
+          <div className="flex w-full justify-center px-3 py-3">
             <div
-              ref={resumeContentRef}
-              id="resume-preview"
-              data-resume-document
-              data-auto-one-page={autoOnePageEnabled}
-              data-page-count={pageCount}
-              onClickCapture={handlePreviewClickCapture}
+              className="relative shrink-0"
               style={{
-                fontFamily: selectedFontFamily,
-                padding: `${pagePadding}px`,
-                width: "100%",
+                width: `${Math.round(A4_WIDTH_PX * mobileScale)}px`,
+                height: `${Math.round(measuredPageHeight * mobileScale)}px`,
               }}
-              className="relative"
             >
-              <style jsx global>{`
-              .grammar-error {
-                cursor: help;
-                border-bottom: 2px dashed;
-                transition: background-color 0.2s ease;
-              }
-
-              .grammar-error.spelling {
-                border-color: #ef4444;
-              }
-
-              .grammar-error.grammar {
-                border-color: #f59e0b;
-              }
-
-              .grammar-error:hover {
-                background-color: rgba(239, 68, 68, 0.1);
-              }
-
-              /* 使用属性选择器匹配所有active-*类 */
-              .grammar-error[class*="active-"] {
-                animation: highlight 2s ease-in-out;
-              }
-
-              @keyframes highlight {
-                0% {
-                  background-color: transparent;
-                }
-                20% {
-                  background-color: rgba(239, 68, 68, 0.2);
-                }
-                80% {
-                  background-color: rgba(239, 68, 68, 0.2);
-                }
-                100% {
-                  background-color: transparent;
-                }
-              }
-            `}</style>
-              <style>{RESUME_LAYOUT_CSS}</style>
-              <div data-resume-content style={{ width: "100%", display: "flow-root", zoom: scaleFactor }}>
-                <ResumeTemplateComponent data={activeResume} template={template} />
+              <div
+                style={{
+                  width: "210mm",
+                  transform: `scale(${mobileScale})`,
+                  transformOrigin: "top left",
+                }}
+              >
+                {resumeSheet}
               </div>
-              {contentHeight > 0 && (
-                <>
-                  <div>
-                    {Array.from(
-                      { length: Math.min(pageBreakCount, 20) },
-                      (_, i) => {
-                        const pageNumber = i + 1;
-
-                        const pageLinePosition =
-                          pagePadding + pageNumber * contentPerPagePx;
-
-                        if (pageLinePosition <= contentHeight) {
-                          return (
-                            <PageBreakLine
-                              key={`page-break-${pageNumber}`}
-                              pageNumber={pageNumber}
-                              contentPerPagePx={contentPerPagePx}
-                              pagePadding={pagePadding}
-                            />
-                          );
-                        }
-                        return null;
-                      }
-                    ).filter(Boolean)}
-                  </div>
-                </>
-              )}
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="py-4 ml-4 px-4 min-h-screen flex justify-center scale-[58%] origin-top md:scale-90 md:origin-top-left">
+            {resumeSheet}
+          </div>
+        )}
       </div>
     );
   });

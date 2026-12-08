@@ -43,7 +43,7 @@ export function AssistantBatchPreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="z-[70]"
-        className="z-[70] w-[92vw] sm:max-w-[760px] max-h-[85vh] flex flex-col"
+        className="z-[70] w-[94vw] sm:max-w-[760px] max-h-[90dvh] p-4 sm:p-6 flex flex-col"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
@@ -111,7 +111,7 @@ export function AssistantBatchPreviewDialog({
                     {suggestion.itemLabel} — {suggestion.title}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-6 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-0 sm:pl-6 text-xs">
                   <div className="rounded-md border border-red-200/70 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/20 p-2 whitespace-pre-wrap leading-relaxed text-foreground/75">
                     <div className="text-[10px] font-semibold text-red-700 dark:text-red-300 mb-1">
                       {t("diff.original")}

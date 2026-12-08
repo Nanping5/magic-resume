@@ -57,12 +57,12 @@ const ExportCard = ({
         if (!disabled) onClick();
       }}
       className={cn(
-        "group relative flex flex-col justify-center overflow-hidden p-6 pl-[136px] min-h-[130px] rounded-3xl border border-border/50 bg-card text-card-foreground shadow-sm transition-all duration-500",
+        "group relative flex flex-col justify-center overflow-hidden p-4 pl-[92px] sm:p-6 sm:pl-[136px] min-h-[96px] sm:min-h-[130px] rounded-2xl sm:rounded-3xl border border-border/50 bg-card text-card-foreground shadow-sm transition-all duration-500",
         disabled ? "opacity-70 cursor-not-allowed" : cn("cursor-pointer hover:shadow-2xl active:scale-[0.98] hover:-translate-y-1 hover:bg-muted/10", hoverBorderClass)
       )}
     >
       {/* 顶部内发光高光，增加卡片立体感 */}
-      <div className="absolute inset-0 rounded-3xl ring-1 ring-inset ring-white/10 pointer-events-none mix-blend-overlay opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+      <div className="absolute inset-0 rounded-2xl sm:rounded-3xl ring-1 ring-inset ring-white/10 pointer-events-none mix-blend-overlay opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
 
       {/* 底部环境光晕，让图标色渗入背景 */}
       <div className={cn(
@@ -73,7 +73,7 @@ const ExportCard = ({
 
       {/* 调整后的图标层：完全收入卡片内部，尺寸克制 */}
       <div className={cn(
-        "absolute left-6 top-1/2 -translate-y-1/2 w-24 h-24 transition-transform duration-500 will-change-transform drop-shadow-xl pointer-events-none",
+        "absolute left-3.5 sm:left-6 top-1/2 -translate-y-1/2 w-16 h-16 sm:w-24 sm:h-24 transition-transform duration-500 will-change-transform drop-shadow-xl pointer-events-none",
         disabled ? "-rotate-6 scale-[1.05] opacity-80" : "-rotate-6 group-hover:scale-[1.1] group-hover:-rotate-3"
       )}>
         <Icon className="w-full h-full object-contain" isLoading={isLoading} />
@@ -81,8 +81,8 @@ const ExportCard = ({
 
       {/* 文本内容说明 */}
       <div className="relative z-10 flex flex-col pointer-events-none">
-        <h3 className="font-semibold text-[17px] mb-1.5 tracking-tight text-foreground/90 transition-colors">{title}</h3>
-        <p className="text-[13px] text-muted-foreground/75 leading-relaxed line-clamp-3 group-hover:text-muted-foreground/90 transition-colors">
+        <h3 className="font-semibold text-[15px] sm:text-[17px] mb-1 sm:mb-1.5 tracking-tight text-foreground/90 transition-colors">{title}</h3>
+        <p className="text-xs sm:text-[13px] text-muted-foreground/75 leading-relaxed line-clamp-3 group-hover:text-muted-foreground/90 transition-colors">
           {description}
         </p>
       </div>
@@ -90,7 +90,13 @@ const ExportCard = ({
   );
 };
 
-const PdfExport = ({ children }: { children?: React.ReactNode }) => {
+const PdfExport = ({
+  children,
+  compact = false,
+}: {
+  children?: React.ReactNode;
+  compact?: boolean;
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingLongPage, setIsExportingLongPage] = useState(false);
@@ -234,44 +240,49 @@ const PdfExport = ({ children }: { children?: React.ReactNode }) => {
       <DialogTrigger asChild>
         {children ? children : (
           <Button
-            className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition-all hover:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            className={cn(
+              "font-medium flex items-center transition-all hover:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed",
+              compact
+                ? "h-8 px-2.5 rounded-lg text-xs gap-1"
+                : "px-4 py-2 rounded-xl text-sm gap-2"
+            )}
             disabled={isLoading}
           >
             {isLoading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className={cn(compact ? "w-3.5 h-3.5" : "w-4 h-4", "animate-spin")} />
                 <span>{loadingText}</span>
               </>
             ) : (
               <>
-                <Download className="w-4 h-4" />
+                <Download className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
                 <span>{t("button.export")}</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-60 ml-0.5" />
+                {!compact && <ChevronDown className="w-3.5 h-3.5 opacity-60 ml-0.5" />}
               </>
             )}
           </Button>
         )}
       </DialogTrigger>
 
-      <DialogContent className="max-w-4xl gap-0 p-0 sm:rounded-[2rem] border border-border/60 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] bg-background overflow-hidden">
+      <DialogContent className="w-[95vw] max-w-4xl max-h-[90dvh] flex flex-col gap-0 p-0 rounded-2xl sm:rounded-[2rem] border border-border/60 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] bg-white dark:bg-background overflow-hidden">
         {/* 头部区域：带精美网格和高光 */}
-        <div className="relative p-8 pb-6 border-b border-border/40 bg-muted/10">
+        <div className="relative shrink-0 p-4 sm:p-8 sm:pb-6 border-b border-border/40 bg-muted/10">
           {/* SaaS 网格底纹背景 */}
           <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)]" />
 
-          <DialogHeader className="relative gap-2">
-            <DialogTitle className="text-2xl font-bold tracking-tight">
+          <DialogHeader className="relative gap-1.5 sm:gap-2 text-left pr-6">
+            <DialogTitle className="text-lg sm:text-2xl font-bold tracking-tight">
               {t("modal.title")}
             </DialogTitle>
-            <DialogDescription className="text-[15px] text-muted-foreground/80 mt-1">
+            <DialogDescription className="text-xs sm:text-[15px] text-muted-foreground/80 mt-0.5 sm:mt-1">
               {t("modal.subtitle")}
             </DialogDescription>
           </DialogHeader>
         </div>
 
         {/* 卡片展示区域 */}
-        <div className="p-8 bg-background">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 relative">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8 bg-white dark:bg-background">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5 relative">
             <ExportCard
               icon={PdfGlassIcon}
               title={t("button.exportPdf")}

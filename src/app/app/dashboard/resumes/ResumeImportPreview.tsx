@@ -6,7 +6,7 @@ import type { ImportedResumeContent } from "@/lib/resume-import-schema";
 
 type Props = {
   content: ImportedResumeContent | null;
-  source?: "pdf" | "markdown";
+  source?: "pdf" | "markdown" | "image";
   warnings?: string[];
   onCancel: () => void;
   onConfirm: () => void;
@@ -23,10 +23,18 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function ResumeImportPreview({ content, source, warnings = [], onCancel, onConfirm }: Props) {
   const t = useTranslations("dashboard.resumes.importDialog");
   return <Dialog open={!!content} onOpenChange={open => { if (!open) onCancel(); }}>
-    <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-2xl">
+    <DialogContent className="flex w-[94vw] max-h-[90dvh] flex-col rounded-2xl p-4 sm:p-6 sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>{t("previewTitle")}</DialogTitle>
-        <DialogDescription>{t(source === "markdown" ? "markdownPreviewDescription" : "previewDescription")}</DialogDescription>
+        <DialogDescription>
+          {t(
+            source === "markdown"
+              ? "markdownPreviewDescription"
+              : source === "image"
+                ? "imagePreviewDescription"
+                : "previewDescription"
+          )}
+        </DialogDescription>
       </DialogHeader>
       {content && <div className="min-h-0 space-y-5 overflow-y-auto py-2 pr-2">
         {warnings.includes("missingName") && <p role="status" className="rounded-md bg-muted p-3 text-sm">{t("missingName")}</p>}
@@ -55,7 +63,7 @@ export function ResumeImportPreview({ content, source, warnings = [], onCancel, 
           <p className="text-sm font-medium">{[item.title, item.subtitle, item.dateRange].filter(Boolean).join(" · ")}</p><Lines items={item.description} />
         </article>)}</Section>)}
       </div>}
-      <DialogFooter>
+      <DialogFooter className="flex-col-reverse sm:flex-row gap-2 sm:gap-0">
         <Button variant="outline" onClick={onCancel}>{t(source === "markdown" ? "backToMarkdown" : "cancelImport")}</Button>
         <Button onClick={onConfirm}>{t("confirmImport")}</Button>
       </DialogFooter>

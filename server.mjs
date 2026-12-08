@@ -1,14 +1,15 @@
 import { createServer } from "node:http";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
 import { extname, normalize, resolve } from "node:path";
 import { Readable } from "node:stream";
-import serverEntry from "./dist/server/server.js";
+import { pathToFileURL } from "node:url";
 
 const clientDir = resolve(process.cwd(), "dist/client");
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOSTNAME || "0.0.0.0";
 
-const MIME_TYPES = {
+export const MIME_TYPES = {
+  ".cjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
   ".html": "text/html; charset=utf-8",
@@ -18,17 +19,21 @@ const MIME_TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".map": "application/json; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".otf": "font/otf",
   ".png": "image/png",
   ".svg": "image/svg+xml",
   ".txt": "text/plain; charset=utf-8",
   ".ttf": "font/ttf",
+  ".wasm": "application/wasm",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".webp": "image/webp",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".xml": "application/xml; charset=utf-8"
 };
 
-function getContentType(filePath) {
+export function getContentType(filePath) {
   const extension = extname(filePath).toLowerCase();
   return MIME_TYPES[extension] || "application/octet-stream";
 }
@@ -114,81 +119,99 @@ function appendSetCookie(res, value) {
   res.setHeader("set-cookie", [String(existing), value]);
 }
 
-const server = createServer(async (req, res) => {
-  try {
-    const hostHeader = req.headers.host || `localhost:${port}`;
-    const trustProxy = (process.env.TRUST_PROXY || "false").trim().toLowerCase();
-    const allowForwardedProto =
-      trustProxy === "true" ||
-      trustProxy === "1" ||
-      trustProxy === "cloudflare" ||
-      trustProxy === "reverse-proxy";
-    const protocol = allowForwardedProto
-      ? (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim()
-      : "http";
-    const url = new URL(req.url || "/", `${protocol}://${hostHeader}`);
+async function startServer() {
+  const { default: serverEntry } = await import("./dist/server/server.js");
 
-    if (tryServeStatic(req, res, url)) return;
+  const server = createServer(async (req, res) => {
+    try {
+      const hostHeader = req.headers.host || `localhost:${port}`;
+      const trustProxy = (process.env.TRUST_PROXY || "false").trim().toLowerCase();
+      const allowForwardedProto =
+        trustProxy === "true" ||
+        trustProxy === "1" ||
+        trustProxy === "cloudflare" ||
+        trustProxy === "reverse-proxy";
+      const protocol = allowForwardedProto
+        ? (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim()
+        : "http";
+      const url = new URL(req.url || "/", `${protocol}://${hostHeader}`);
 
-    const method = (req.method || "GET").toUpperCase();
-    const hasBody = method !== "GET" && method !== "HEAD";
-    const init = {
-      method,
-      headers: toHeaders(req.headers, req.socket?.remoteAddress),
-    };
+      if (tryServeStatic(req, res, url)) return;
 
-    if (hasBody) {
-      init.body = Readable.toWeb(req);
-      init.duplex = "half";
-    }
+      const method = (req.method || "GET").toUpperCase();
+      const hasBody = method !== "GET" && method !== "HEAD";
+      const init = {
+        method,
+        headers: toHeaders(req.headers, req.socket?.remoteAddress),
+      };
 
-    const request = new Request(url, init);
-    const response = await serverEntry.fetch(request);
-
-    res.statusCode = response.status;
-    response.headers.forEach((value, key) => {
-      if (key.toLowerCase() === "set-cookie") {
-        appendSetCookie(res, value);
-      } else {
-        res.setHeader(key, value);
+      if (hasBody) {
+        init.body = Readable.toWeb(req);
+        init.duplex = "half";
       }
-    });
 
-    if (method === "HEAD" || !response.body) {
-      res.end();
-      return;
-    }
+      const request = new Request(url, init);
+      const response = await serverEntry.fetch(request);
 
-    Readable.fromWeb(response.body).pipe(res);
-  } catch (error) {
-    console.error("Server error:", error);
-    if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    }
-    res.end("Internal Server Error");
-  }
-}).listen(port, host, () => {
-  console.log(`Server running at http://${host}:${port}`);
-});
+      res.statusCode = response.status;
+      response.headers.forEach((value, key) => {
+        if (key.toLowerCase() === "set-cookie") {
+          appendSetCookie(res, value);
+        } else {
+          res.setHeader(key, value);
+        }
+      });
 
-async function gracefulShutdown(signal) {
-  console.log(`Received ${signal}, shutting down gracefully...`);
-  const hooks = Array.isArray(globalThis.__namShutdownHooks)
-    ? globalThis.__namShutdownHooks
-    : [];
-  server.close(async () => {
-    for (const hook of hooks) {
-      try {
-        await hook();
-      } catch (err) {
-        console.error("Shutdown hook error:", err);
+      if (method === "HEAD" || !response.body) {
+        res.end();
+        return;
       }
+
+      Readable.fromWeb(response.body).pipe(res);
+    } catch (error) {
+      console.error("Server error:", error);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      }
+      res.end("Internal Server Error");
     }
-    process.exit(0);
+  }).listen(port, host, () => {
+    console.log(`Server running at http://${host}:${port}`);
   });
-  setTimeout(() => process.exit(1), 10_000).unref();
+
+  async function gracefulShutdown(signal) {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    const hooks = Array.isArray(globalThis.__namShutdownHooks)
+      ? globalThis.__namShutdownHooks
+      : [];
+    server.close(async () => {
+      for (const hook of hooks) {
+        try {
+          await hook();
+        } catch (err) {
+          console.error("Shutdown hook error:", err);
+        }
+      }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  }
+
+  process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+  process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
 }
 
-process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+function isDirectEntry() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return pathToFileURL(realpathSync(resolve(entry))).href === import.meta.url;
+  } catch {
+    return pathToFileURL(resolve(entry)).href === import.meta.url;
+  }
+}
+
+if (isDirectEntry()) {
+  void startServer();
+}

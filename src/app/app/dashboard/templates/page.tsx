@@ -8,14 +8,74 @@ import { useResumeStore } from "@/store/useResumeStore";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import ResumeTemplateComponent from "@/components/templates";
 import { initialResumeState, initialResumeStateEn } from "@/config/initialResumeData";
 import type { ResumeTemplate } from "@/types/template";
 
 const A4_WIDTH_PX = 793.700787;
-const PREVIEW_MODAL_SCALE = 0.529166667;
+const A4_ASPECT_RATIO = 297 / 210;
 const PREVIEW_FONT_FAMILY = "system-ui, sans-serif";
+
+const ResponsiveTemplatePreview = ({
+  template,
+  baseData,
+  selectedColor,
+}: {
+  template: ResumeTemplate;
+  baseData: TemplatePreviewBaseData;
+  selectedColor: string;
+}) => {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState(420);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const updateWidth = (w: number) => {
+      if (w > 0) setBoxWidth(Math.min(420, Math.floor(w)));
+    };
+    updateWidth(el.clientWidth);
+    const observer = new ResizeObserver((entries) => {
+      updateWidth(entries[0]?.contentRect.width ?? 420);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const boxHeight = Math.round(boxWidth * A4_ASPECT_RATIO);
+  const scale = boxWidth / A4_WIDTH_PX;
+
+  return (
+    <div ref={hostRef} className="w-full flex justify-center pointer-events-none">
+      <div
+        className="relative bg-white shadow-md ring-1 ring-gray-200/50 overflow-hidden shrink-0"
+        style={{ width: `${boxWidth}px`, height: `${boxHeight}px` }}
+      >
+        <div
+          className="resume-preview absolute top-0 left-0 bg-white"
+          style={{
+            width: "210mm",
+            height: "297mm",
+            transform: `scale(${scale})`,
+            transformOrigin: "top left",
+            padding: `${template.spacing.contentPadding}px`,
+            fontFamily: PREVIEW_FONT_FAMILY,
+          }}
+        >
+          <ResumeTemplateComponent
+            data={buildTemplatePreviewData(
+              baseData,
+              template,
+              selectedColor,
+              "preview-mock-id-large"
+            )}
+            template={template}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const PRESET_COLORS = [
   { name: "default", value: "" },
@@ -268,13 +328,13 @@ const TemplatesPage = () => {
   };
 
   return (
-    <ScrollArea className="h-[calc(100vh-2rem)] w-full">
-      <div className="w-full max-w-[1600px] mx-auto py-8 px-4 sm:px-6">
-        <div className="flex flex-col space-y-8">
+    <div className="w-full pb-[env(safe-area-inset-bottom)]">
+      <div className="w-full max-w-[1600px] mx-auto py-5 sm:py-8 px-4 sm:px-6">
+        <div className="flex flex-col space-y-6 sm:space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h2 className="text-3xl font-bold tracking-tight">{t("title")}</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">{t("title")}</h2>
 
-            <div className="flex items-center space-x-2 bg-gray-50/50 dark:bg-card/50 p-2 rounded-full border border-gray-100 dark:border-border backdrop-blur-sm self-start sm:self-auto overflow-x-auto">
+            <div className="flex max-w-full items-center space-x-2 bg-gray-50/50 dark:bg-card/50 p-2 rounded-full border border-gray-100 dark:border-border backdrop-blur-sm self-start sm:self-auto overflow-x-auto">
               {PRESET_COLORS.map((color) => (
                 <button
                   key={color.name}
@@ -305,7 +365,7 @@ const TemplatesPage = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
             {DEFAULT_TEMPLATES.map((template, index) => {
               const templateKey = getTemplateKey(template.id);
               return (
@@ -333,60 +393,37 @@ const TemplatesPage = () => {
             }}
           >
             {activePreviewTemplate && (
-              <DialogContent className="max-w-[680px] p-0 overflow-hidden border-0 shadow-lg rounded-xl bg-white dark:bg-card">
-                <div className="flex flex-col">
-                  <div className="border-b border-gray-100 dark:border-border px-4 py-4">
-                    <DialogTitle className="text-lg font-medium">
-                      {t(`${getTemplateKey(activePreviewTemplate.id)}.name`)}
-                    </DialogTitle>
-                  </div>
-                  <div className="overflow-hidden flex items-center justify-center bg-gray-50 dark:bg-background py-8 pointer-events-none">
-                    <div
-                      className="relative bg-white shadow-md ring-1 ring-gray-200/50 overflow-hidden"
-                      style={{ width: "420px", height: "594px" }}
-                    >
-                      <div
-                        className="resume-preview absolute top-0 left-0 bg-white"
-                        style={{
-                          width: "210mm",
-                          height: "297mm",
-                          transform: `scale(${PREVIEW_MODAL_SCALE})`,
-                          transformOrigin: "top left",
-                          padding: `${activePreviewTemplate.spacing.contentPadding}px`,
-                          fontFamily: PREVIEW_FONT_FAMILY,
-                        }}
-                      >
-                        <ResumeTemplateComponent
-                          data={buildTemplatePreviewData(
-                            baseData,
-                            activePreviewTemplate,
-                            selectedColor,
-                            "preview-mock-id-large"
-                          )}
-                          template={activePreviewTemplate}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-3 pt-2 border-t border-gray-100 dark:border-border flex justify-center">
-                    <Button
-                      className="w-full"
-                      onClick={() => {
-                        const templateId = activePreviewTemplate.id;
-                        setPreviewTemplate(null);
-                        handleCreateResume(templateId);
-                      }}
-                    >
-                      {t("useTemplate")}
-                    </Button>
-                  </div>
+              <DialogContent className="w-[94vw] max-w-[680px] max-h-[92dvh] p-0 overflow-hidden border-0 shadow-lg rounded-2xl bg-white dark:bg-card flex flex-col gap-0">
+                <div className="border-b border-gray-100 dark:border-border px-4 py-3.5 sm:py-4 shrink-0">
+                  <DialogTitle className="text-base sm:text-lg font-medium pr-8">
+                    {t(`${getTemplateKey(activePreviewTemplate.id)}.name`)}
+                  </DialogTitle>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-background p-4 sm:py-8">
+                  <ResponsiveTemplatePreview
+                    template={activePreviewTemplate}
+                    baseData={baseData}
+                    selectedColor={selectedColor}
+                  />
+                </div>
+                <div className="p-3 sm:p-4 border-t border-gray-100 dark:border-border flex justify-center shrink-0">
+                  <Button
+                    className="w-full h-10 sm:h-11"
+                    onClick={() => {
+                      const templateId = activePreviewTemplate.id;
+                      setPreviewTemplate(null);
+                      handleCreateResume(templateId);
+                    }}
+                  >
+                    {t("useTemplate")}
+                  </Button>
                 </div>
               </DialogContent>
             )}
           </Dialog>
         </div>
       </div>
-    </ScrollArea>
+    </div>
   );
 };
 

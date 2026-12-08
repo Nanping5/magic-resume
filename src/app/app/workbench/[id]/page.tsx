@@ -161,6 +161,8 @@ LayoutControls.displayName = "LayoutControls";
 
 export const runtime = "edge";
 
+const DESKTOP_MEDIA_QUERY = "(min-width: 768px) and (min-height: 500px)";
+
 export default function Home() {
   const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false);
   const [editPanelCollapsed, setEditPanelCollapsed] = useState(false);
@@ -168,7 +170,7 @@ export default function Home() {
   const [panelSizes, setPanelSizes] = useState<number[]>(LAYOUT_CONFIG.DEFAULT);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined"
-      ? window.matchMedia("(min-width: 768px)").matches
+      ? window.matchMedia(DESKTOP_MEDIA_QUERY).matches
       : true
   );
   const mainRef = useRef<HTMLElement>(null);
@@ -198,7 +200,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(min-width: 768px)");
+    const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
     const syncViewportLayout = () => {
       const nextIsDesktop = mediaQuery.matches;
       setIsDesktop((prevIsDesktop) => {
@@ -400,10 +402,10 @@ export default function Home() {
         "bg-background text-foreground"
       )}
     >
-      <EditorHeader />
+      <EditorHeader isMobile={!isDesktop} />
       {isDesktop ? (
         /* 桌面端布局 */
-        <div className="relative hidden min-h-0 flex-1 w-full md:block">
+        <div className="relative min-h-0 flex-1 w-full">
           <div
             className={cn(
               "h-full transition-all duration-300",
@@ -491,7 +493,7 @@ export default function Home() {
         </div>
       ) : (
         /* 移动端布局 */
-        <div className="min-h-0 flex-1 md:hidden">
+        <div className="min-h-0 flex-1">
           <MobileWorkbench />
         </div>
       )}

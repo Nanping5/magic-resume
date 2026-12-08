@@ -7,11 +7,13 @@ import {
   ChevronRight,
   FileScan,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Settings2,
 } from "lucide-react";
 import { ProviderMark } from "@/app/app/dashboard/ai/ProviderMark";
 import type { AIProvider } from "@/config/ai-models";
+import { IMAGE_IMPORT_ACCEPT } from "@/lib/image-import";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
@@ -33,8 +35,10 @@ interface ImportResumeDialogProps {
   onOpenChange: (open: boolean) => void;
   jsonFileInputRef: React.RefObject<HTMLInputElement>;
   pdfFileInputRef: React.RefObject<HTMLInputElement>;
+  imageFileInputRef: React.RefObject<HTMLInputElement>;
   onJsonFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onPdfFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onImageFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
 function ModelMeta({
@@ -47,7 +51,7 @@ function ModelMeta({
   return (
     <span
       className={cn(
-        "inline-flex max-w-[210px] shrink-0 items-center gap-1.5 text-xs",
+        "inline-flex max-w-[130px] sm:max-w-[210px] shrink-0 items-center gap-1.5 text-xs",
         provider
           ? "text-foreground/75"
           : "font-medium text-red-600 dark:text-red-400"
@@ -79,8 +83,10 @@ export const ImportResumeDialog = ({
   onOpenChange,
   jsonFileInputRef,
   pdfFileInputRef,
+  imageFileInputRef,
   onJsonFileChange,
   onPdfFileChange,
+  onImageFileChange,
 }: ImportResumeDialogProps) => {
   const t = useTranslations();
   const [nudgeKey, setNudgeKey] = useState(0);
@@ -125,6 +131,14 @@ export const ImportResumeDialog = ({
         className="hidden"
         onChange={onPdfFileChange}
       />
+      <input
+        ref={imageFileInputRef}
+        type="file"
+        accept={IMAGE_IMPORT_ACCEPT}
+        multiple
+        className="hidden"
+        onChange={onImageFileChange}
+      />
 
       <Dialog
         open={open}
@@ -133,7 +147,7 @@ export const ImportResumeDialog = ({
           onOpenChange(nextOpen);
         }}
       >
-        <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden border border-border/80 bg-background p-6 shadow-[0_24px_64px_-16px_rgba(28,28,24,0.14)] dark:border-border/70 dark:shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65)] sm:max-w-[480px] sm:rounded-2xl">
+        <DialogContent className="w-[94vw] max-h-[90dvh] gap-0 overflow-y-auto rounded-2xl border border-border/80 bg-white dark:bg-background p-4 sm:p-6 shadow-[0_24px_64px_-16px_rgba(28,28,24,0.14)] dark:border-border/70 dark:shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65)] sm:max-w-[480px]">
           <DialogHeader className="space-y-1.5 text-left">
             <DialogTitle className="text-lg font-semibold tracking-tight text-foreground">
               {t("dashboard.resumes.importDialog.title")}
@@ -340,6 +354,67 @@ export const ImportResumeDialog = ({
                       {t("dashboard.resumes.importDialog.pdfTitle")}
                     </p>
                     <ModelMeta provider={pdfProvider} label={modelLabel} />
+                  </div>
+
+                  <ChevronRight
+                    className={cn(
+                      "h-4 w-4 shrink-0 text-muted-foreground/45 transition-all duration-150",
+                      pdfProvider
+                        ? "group-hover:translate-x-0.5 group-hover:text-foreground/75"
+                        : "opacity-35"
+                    )}
+                  />
+                </button>
+
+                {/* Image Resume Import */}
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  aria-disabled={isImporting || !pdfProvider}
+                  onClick={() => {
+                    if (!pdfProvider) {
+                      triggerConfigureNudge();
+                      return;
+                    }
+                    imageFileInputRef.current?.click();
+                  }}
+                  className={cn(
+                    "group flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors",
+                    pdfProvider
+                      ? "hover:bg-secondary/20 dark:hover:bg-secondary/35"
+                      : "cursor-not-allowed",
+                    "disabled:cursor-not-allowed"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-foreground/80 transition-opacity dark:bg-secondary",
+                      !pdfProvider && "opacity-45"
+                    )}
+                  >
+                    <ImageIcon className="h-4 w-4" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <p
+                        className={cn(
+                          "text-sm font-medium text-foreground transition-opacity",
+                          !pdfProvider && "opacity-50"
+                        )}
+                      >
+                        {t("dashboard.resumes.importDialog.imageTitle")}
+                      </p>
+                      <ModelMeta provider={pdfProvider} label={modelLabel} />
+                    </div>
+                    <p
+                      className={cn(
+                        "mt-0.5 text-[11px] leading-snug text-muted-foreground transition-opacity",
+                        !pdfProvider && "opacity-50"
+                      )}
+                    >
+                      {t("dashboard.resumes.importDialog.imageDescription")}
+                    </p>
                   </div>
 
                   <ChevronRight

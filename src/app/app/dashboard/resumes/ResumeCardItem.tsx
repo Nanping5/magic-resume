@@ -82,7 +82,7 @@ export const ResumeCardItem = React.memo(({
             if (!entry) return;
             setPreviewReady(entry.isIntersecting);
         }, {
-            root: element.closest("[data-radix-scroll-area-viewport]"),
+            root: element.closest("[data-radix-scroll-area-viewport], [data-dashboard-scroll-container]"),
             rootMargin: "300px 0px",
         });
         observer.observe(element);
@@ -171,9 +171,9 @@ export const ResumeCardItem = React.memo(({
                                 e.stopPropagation();
                                 router.push({ to: "/app/workbench/$id", params: { id } });
                             }}
-                            className="flex-1 flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-secondary/80 transition-all duration-200 text-gray-700 dark:text-foreground hover:text-primary font-medium text-sm group"
+                            className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 hover:bg-white dark:hover:bg-secondary/80 transition-all duration-200 text-gray-700 dark:text-foreground hover:text-primary font-medium text-xs sm:text-sm group"
                         >
-                            <Edit2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform opacity-70 group-hover:opacity-100" />
+                            <Edit2 className="w-3.5 h-3.5 shrink-0 group-hover:scale-110 transition-transform opacity-70 group-hover:opacity-100" />
                             <span>{t("common.edit")}</span>
                         </button>
 
@@ -182,9 +182,9 @@ export const ResumeCardItem = React.memo(({
                                 e.stopPropagation();
                                 duplicateResume(resume);
                             }}
-                            className="flex-1 flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-secondary/80 transition-all duration-200 text-gray-700 dark:text-foreground hover:text-blue-600 dark:hover:text-blue-400 font-medium text-sm group"
+                            className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 hover:bg-white dark:hover:bg-secondary/80 transition-all duration-200 text-gray-700 dark:text-foreground hover:text-blue-600 dark:hover:text-blue-400 font-medium text-xs sm:text-sm group"
                         >
-                            <Copy className="w-3.5 h-3.5 group-hover:scale-110 transition-transform opacity-70 group-hover:opacity-100" />
+                            <Copy className="w-3.5 h-3.5 shrink-0 group-hover:scale-110 transition-transform opacity-70 group-hover:opacity-100" />
                             <span>{t("common.copy")}</span>
                         </button>
 
@@ -193,9 +193,9 @@ export const ResumeCardItem = React.memo(({
                                 e.stopPropagation();
                                 setShowDeleteDialog(true);
                             }}
-                            className="flex-1 flex items-center justify-center gap-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 transition-all duration-200 text-red-600 dark:text-red-400 font-medium text-sm group"
+                            className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 transition-all duration-200 text-red-600 dark:text-red-400 font-medium text-xs sm:text-sm group"
                         >
-                            <Trash2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform opacity-80 group-hover:opacity-100" />
+                            <Trash2 className="w-3.5 h-3.5 shrink-0 group-hover:scale-110 transition-transform opacity-80 group-hover:opacity-100" />
                             <span>{t("common.delete")}</span>
                         </button>
                     </div>
@@ -204,7 +204,10 @@ export const ResumeCardItem = React.memo(({
 
             {showDeleteDialog && (
                 <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-                    <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+                    <AlertDialogContent
+                        className="w-[92vw] max-w-md rounded-xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <AlertDialogHeader>
                             <AlertDialogTitle>{t("dashboard.resumes.deleteConfirmTitle")}</AlertDialogTitle>
                             <AlertDialogDescription>

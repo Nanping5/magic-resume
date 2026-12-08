@@ -125,27 +125,31 @@ const DynamicHelpIcon = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttr
 );
 DynamicHelpIcon.displayName = "DynamicHelpIcon";
 
-export const FAQDialog = () => {
+export const FAQDialog = ({ children }: { children?: React.ReactNode } = {}) => {
   const [open, setOpen] = useState(false);
   const t = useTranslations("faqDialog");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <TooltipProvider delayDuration={0}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DialogTrigger asChild>
-              <DynamicHelpIcon />
-            </DialogTrigger>
-          </TooltipTrigger>
-          <TooltipContent side="left" sideOffset={16}>
-            <p>{t("title")}</p>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      {children ? (
+        <DialogTrigger asChild>{children}</DialogTrigger>
+      ) : (
+        <TooltipProvider delayDuration={0}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DialogTrigger asChild>
+                <DynamicHelpIcon />
+              </DialogTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="left" sideOffset={16}>
+              <p>{t("title")}</p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
 
-      <DialogContent className="sm:max-w-[500px]">
-        <DialogHeader>
+      <DialogContent className="w-[94vw] max-h-[88dvh] flex flex-col rounded-2xl p-4 sm:p-6 sm:max-w-[500px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
               <HelpCircle className="h-5 w-5" />
@@ -157,7 +161,7 @@ export const FAQDialog = () => {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 max-h-[60vh] overflow-y-auto pr-2">
+        <div className="mt-3 sm:mt-4 min-h-0 flex-1 overflow-y-auto pr-2">
           <Accordion type="single" collapsible className="w-full">
             {FAQ_KEYS.map((key) => (
               <AccordionItem key={key} value={key}>

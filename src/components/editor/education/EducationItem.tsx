@@ -37,7 +37,7 @@ const EducationEditor: React.FC<EducationEditorProps> = ({
   return (
     <div className="space-y-5">
       <div className="grid gap-5">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
             label={t("labels.school")}
             value={education.school}
@@ -73,7 +73,7 @@ const EducationEditor: React.FC<EducationEditorProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
             label={t("labels.degree")}
             value={education.degree}
@@ -89,7 +89,7 @@ const EducationEditor: React.FC<EducationEditorProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
             label={t("labels.startDate")}
             value={education.startDate}

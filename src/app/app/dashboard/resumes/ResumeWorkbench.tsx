@@ -12,7 +12,6 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useShallow } from "zustand/react/shallow";
 import { useResumeStore } from "@/store/useResumeStore";
@@ -35,15 +34,25 @@ import {
     canSendNativePdfRequest,
     normalizePdfDataUrl,
     pdfImportErrorMessage,
+    requestImageImport,
     requestNativePdfImport,
     requestPdfImport,
 } from "@/lib/pdf-import-client";
+import {
+    computeTargetImageDimensions,
+    isPdfMagicBytes,
+    isPdfWorkerLoadError,
+    MAX_IMAGE_IMPORT_COUNT,
+    validateImageFileHeader,
+    withCacheBustParam,
+} from "@/lib/image-import";
 import { ResumeImportError, validateResume, type ImportedResumeContent } from "@/lib/resume-import-schema";
 import { ResumeImportPreview } from "./ResumeImportPreview";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 const PDF_IMAGE_QUALITY = 0.82;
 const PDF_MAX_IMAGE_WIDTH = 1600;
-type PendingImport = { content: ImportedResumeContent; fileName: string; source: "pdf" | "markdown"; warnings: string[] };
+const IMAGE_REENCODE_THRESHOLD_BYTES = 2.5 * 1024 * 1024;
+type PendingImport = { content: ImportedResumeContent; fileName: string; source: "pdf" | "markdown" | "image"; warnings: string[] };
 
 export const ResumeWorkbench = () => {
     const t = useTranslations();
@@ -85,6 +94,7 @@ export const ResumeWorkbench = () => {
     const [isImporting, setIsImporting] = useState(false);
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
     const pdfFileInputRef = useRef<HTMLInputElement>(null);
+    const imageFileInputRef = useRef<HTMLInputElement>(null);
 
     const handleCreateFromModal = (templateId: string | null) => {
         const isBlank = !templateId;
@@ -138,6 +148,9 @@ export const ResumeWorkbench = () => {
     const importResumeFromJson = async (file: File) => {
         const content = await file.text();
         const config = JSON.parse(content);
+        if (!config || typeof config !== "object" || Array.isArray(config)) {
+            throw new Error("Invalid JSON resume format");
+        }
         const now = new Date().toISOString();
         const { generateUUID } = await import("@/utils/uuid");
         const { initialResumeState } = await import("@/config/initialResumeData");
@@ -157,9 +170,13 @@ export const ResumeWorkbench = () => {
     };
 
     const extractImagesFromPdf = async (file: File) => {
+        if (file.size <= 0) throw new ResumeImportError("invalidPdf");
         if (file.size > MAX_PDF_FILE_BYTES) throw new ResumeImportError("fileTooLarge");
+        const headerBytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        if (!isPdfMagicBytes(headerBytes)) throw new ResumeImportError("invalidPdf");
+
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        pdfjs.GlobalWorkerOptions.workerSrc = withCacheBustParam(pdfWorkerUrl, "2");
         const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
         // Password-protected files must fail instead of waiting for an absent password UI.
         loadingTask.onPassword = () => { void loadingTask.destroy(); };
@@ -191,22 +208,118 @@ export const ResumeWorkbench = () => {
                 }
             }
             return images;
+        } catch (error) {
+            if (error instanceof ResumeImportError) throw error;
+            console.error("Import PDF error:", error);
+            if (isPdfWorkerLoadError(error)) {
+                throw new ResumeImportError("pdfWorkerError", 500);
+            }
+            throw new ResumeImportError("invalidPdf");
         } finally { await loadingTask.destroy(); }
     };
 
-    const readPdfAsDataUrl = (file: File) =>
+    const readFileAsDataUrl = (file: File, fallbackCode: "invalidPdf" | "invalidImage") =>
         new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => {
                 if (typeof reader.result === "string") {
-                    resolve(normalizePdfDataUrl(reader.result));
+                    resolve(reader.result);
                 } else {
-                    reject(new ResumeImportError("invalidPdf"));
+                    reject(new ResumeImportError(fallbackCode));
                 }
             };
-            reader.onerror = () => reject(new ResumeImportError("invalidPdf"));
+            reader.onerror = () => reject(new ResumeImportError(fallbackCode));
             reader.readAsDataURL(file);
         });
+
+    const readPdfAsDataUrl = async (file: File) =>
+        normalizePdfDataUrl(await readFileAsDataUrl(file, "invalidPdf"));
+
+    const decodeImageElement = (file: File) =>
+        new Promise<HTMLImageElement>((resolve, reject) => {
+            const objectUrl = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(objectUrl);
+                resolve(img);
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(objectUrl);
+                reject(new ResumeImportError("invalidImage", 400));
+            };
+            img.src = objectUrl;
+        });
+
+    const prepareImageForImport = async (file: File) => {
+        const headerBytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+        const detectedMime = validateImageFileHeader(
+            { name: file.name, type: file.type, size: file.size },
+            headerBytes
+        );
+        const img = await decodeImageElement(file);
+        const { width, height, needsResize } = computeTargetImageDimensions(
+            img.naturalWidth,
+            img.naturalHeight
+        );
+
+        if (needsResize || file.size > IMAGE_REENCODE_THRESHOLD_BYTES) {
+            const canvas = document.createElement("canvas");
+            try {
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext("2d", { alpha: false });
+                if (!context) throw new ResumeImportError("invalidImage", 400);
+                context.fillStyle = "#ffffff";
+                context.fillRect(0, 0, width, height);
+                context.drawImage(img, 0, 0, width, height);
+                return canvas.toDataURL("image/jpeg", 0.88);
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+            }
+        }
+
+        const rawDataUrl = await readFileAsDataUrl(file, "invalidImage");
+        const commaIndex = rawDataUrl.indexOf(",");
+        if (commaIndex < 0) throw new ResumeImportError("invalidImage", 400);
+        return `data:${detectedMime};base64,${rawDataUrl.slice(commaIndex + 1)}`;
+    };
+
+    const importResumeFromImages = async (files: File[]) => {
+        if (!isPdfImportConfigured(pdfConnection) || !pdfConnection) {
+            toast.error(t("dashboard.resumes.importDialog.configRequired"));
+            router.push("/app/dashboard/ai");
+            return;
+        }
+        if (files.length === 0) throw new ResumeImportError("emptyImage", 400);
+        if (files.length > MAX_IMAGE_IMPORT_COUNT) {
+            throw new ResumeImportError("tooManyImages", 400);
+        }
+
+        const images: string[] = [];
+        let totalSize = 0;
+        for (const file of files) {
+            const dataUrl = await prepareImageForImport(file);
+            totalSize += dataUrl.length;
+            if (totalSize > MAX_PDF_REQUEST_BYTES) {
+                throw new ResumeImportError("imageRequestTooLarge", 413);
+            }
+            images.push(dataUrl);
+        }
+
+        const connection = toAIConnection(pdfConnection);
+        const data = await requestImageImport(connection, images);
+        if (!data.resume) throw new ResumeImportError("invalidOutput");
+        const nameWithoutExt = files[0].name.replace(/\.[^.]+$/, "").trim();
+        const parsed = validateResume(data.resume);
+        setPendingImport({
+            content: parsed.resume,
+            fileName: nameWithoutExt,
+            source: "image",
+            warnings: parsed.warnings,
+        });
+        setIsImportDialogOpen(false);
+    };
 
     const importResumeFromPdf = async (file: File) => {
         if (!isPdfImportConfigured(pdfConnection) || !pdfConnection) {
@@ -214,7 +327,10 @@ export const ResumeWorkbench = () => {
             router.push("/app/dashboard/ai");
             return;
         }
+        if (file.size <= 0) throw new ResumeImportError("invalidPdf");
         if (file.size > MAX_PDF_FILE_BYTES) throw new ResumeImportError("fileTooLarge");
+        const headerBytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        if (!isPdfMagicBytes(headerBytes)) throw new ResumeImportError("invalidPdf");
 
         const pdfMode = getModelPdfMode(pdfConnection);
         const connection = toAIConnection(pdfConnection);
@@ -249,7 +365,15 @@ export const ResumeWorkbench = () => {
         setActiveResume(resumeId);
         setPendingImport(null);
         if (pendingImport.source === "markdown") setMarkdownDraftKey(key => key + 1);
-        toast.success(t(pendingImport.source === "markdown" ? "dashboard.resumes.importDialog.markdownSuccess" : "dashboard.resumes.importDialog.pdfSuccess"));
+        toast.success(
+            t(
+                pendingImport.source === "markdown"
+                    ? "dashboard.resumes.importDialog.markdownSuccess"
+                    : pendingImport.source === "image"
+                        ? "dashboard.resumes.importDialog.imageSuccess"
+                        : "dashboard.resumes.importDialog.pdfSuccess"
+            )
+        );
         router.push({ to: "/app/workbench/$id", params: { id: resumeId } });
     };
 
@@ -282,20 +406,39 @@ export const ResumeWorkbench = () => {
             setIsImporting(true);
             await importResumeFromPdf(file);
         } catch (error) {
-            toast.error(pdfImportErrorMessage(error, t));
+            console.error("Import PDF error:", error);
+            toast.error(pdfImportErrorMessage(error, t, "invalidPdf"));
+        } finally {
+            setIsImporting(false);
+        }
+    };
+
+    const handleImageFileChange = async (
+        event: React.ChangeEvent<HTMLInputElement>
+    ) => {
+        const files = event.target.files ? Array.from(event.target.files) : [];
+        event.target.value = "";
+        if (!files.length || isImporting) return;
+
+        try {
+            setIsImporting(true);
+            await importResumeFromImages(files);
+        } catch (error) {
+            console.error("Import image resume error:", error);
+            toast.error(pdfImportErrorMessage(error, t, "invalidImage"));
         } finally {
             setIsImporting(false);
         }
     };
 
     return (
-        <ScrollArea className="h-[calc(100vh-2rem)] w-full">
+        <div className="w-full pb-[env(safe-area-inset-bottom)]">
             <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.3 }}
-                className="flex-1 space-y-6 py-8"
+                className="flex-1 space-y-5 sm:space-y-6 py-5 sm:py-8"
             >
                 <motion.div
                     className="flex w-full items-center justify-center px-4 sm:px-6"
@@ -315,15 +458,15 @@ export const ResumeWorkbench = () => {
                 </motion.div>
 
                 <motion.div
-                    className="px-4 sm:px-6 flex items-center justify-between"
+                    className="px-4 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
                     initial={{ y: -20, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
                     transition={{ duration: 0.3 }}
                 >
-                    <h1 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-foreground">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-foreground">
                         {t("dashboard.resumes.myResume")}
                     </h1>
-                    <div className="flex items-center space-x-2">
+                    <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                         <AnimatedImportButton onClick={() => setIsImportDialogOpen(true)} t={t} />
                         <motion.div
                             whileHover={{ scale: 1.05 }}
@@ -373,7 +516,7 @@ export const ResumeWorkbench = () => {
                             </AlertDescription>
                         </Alert>
                     )}
-                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
+                    <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 sm:gap-6">
                         <motion.div
                             whileHover={{ scale: 1.02 }}
                             whileTap={{ scale: 0.98 }}
@@ -459,10 +602,12 @@ export const ResumeWorkbench = () => {
                     onOpenChange={setIsImportDialogOpen}
                     jsonFileInputRef={jsonFileInputRef}
                     pdfFileInputRef={pdfFileInputRef}
+                    imageFileInputRef={imageFileInputRef}
                     onJsonFileChange={handleJsonFileChange}
                     onPdfFileChange={handlePdfFileChange}
+                    onImageFileChange={handleImageFileChange}
                 />
             </motion.div>
-        </ScrollArea>
+        </div>
     );
 };

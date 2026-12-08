@@ -149,10 +149,10 @@ export function EditPanel() {
         "bg-background border-border"
       )}
     >
-      <div className="p-4">
+      <div className="p-3 sm:p-4">
         <motion.div
           className={cn(
-            "mb-4 p-4 rounded-lg border",
+            "mb-3 sm:mb-4 p-3 sm:p-4 rounded-lg border",
             "bg-card border-border"
           )}
         >
@@ -176,7 +176,7 @@ export function EditPanel() {
               <>
                 <input
                   className={cn(
-                    "flex-1 text-lg  font-medium  text-primary border-black  bg-transparent outline-none   pb-1 text-primary"
+                    "min-w-0 flex-1 text-lg  font-medium  text-primary border-black  bg-transparent outline-none   pb-1 text-primary"
                   )}
                   type="text"
                   value={

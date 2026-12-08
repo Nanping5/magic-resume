@@ -149,7 +149,7 @@ function PublicationItem({ item, expanded, onToggle, onChange, onDelete, onMove,
             )}
           </div>
           {inputField("venue")}
-          <div className="grid grid-cols-2 items-start gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 items-start gap-3">
             <Field label={t("labels.date")} value={item.date} onChange={(date) => onChange({ date })} type="date" />
             <div>
               <label htmlFor={`${id}-status`} className="mb-1.5 block text-sm font-medium">{t("labels.status")}</label>

@@ -255,9 +255,10 @@ const LogoConfigDrawer: React.FC<Props> = ({
       <DrawerContent
         ref={drawerContentRef}
         className={cn(
-          "dark:bg-neutral-900 dark:text-white bg-white",
-          "max-h-[92dvh] md:max-h-none",
-          "md:fixed md:border-none md:flex md:bottom-0 md:left-0 md:right-0 md:h-[93%] md:max-w-[360px] md:mx-[-1px] md:z-10 md:outline-none shadow shadow-blue-500/40"
+          "dark:bg-neutral-900 dark:text-white bg-white shadow shadow-blue-500/40",
+          isMobile
+            ? "max-h-[92dvh]"
+            : "fixed border-none flex bottom-0 left-0 right-0 h-[93%] max-w-[360px] mx-[-1px] z-10 outline-none"
         )}
       >
         <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
@@ -293,8 +294,8 @@ const LogoConfigDrawer: React.FC<Props> = ({
                   />
                   <div
                     className={cn(
-                      "absolute inset-0 flex items-center justify-center bg-black bg-opacity-50 opacity-0 transition-opacity",
-                      "group-hover:opacity-100"
+                      "absolute inset-0 flex items-center justify-center bg-black/50 opacity-100 sm:opacity-0 transition-opacity",
+                      "sm:group-hover:opacity-100"
                     )}
                   >
                     <Button

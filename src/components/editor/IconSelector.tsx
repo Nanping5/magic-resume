@@ -486,7 +486,7 @@ const IconSelector: React.FC<IconSelectorProps> = ({ value, onChange }) => {
       </PopoverTrigger>
       <PopoverContent
         className={cn(
-          "w-[420px] p-4",
+          "w-[min(420px,calc(100vw-2rem))] p-3 sm:p-4",
           "bg-popover border-border",
           "shadow-lg backdrop-blur-sm",
           "animate-in zoom-in-95 duration-200"
@@ -544,7 +544,7 @@ const IconSelector: React.FC<IconSelectorProps> = ({ value, onChange }) => {
             ))}
           </div>
 
-          <div className="grid grid-cols-8 gap-2 max-h-[400px] overflow-x-hidden overflow-y-auto pr-2">
+          <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5 sm:gap-2 max-h-[min(400px,45dvh)] overflow-x-hidden overflow-y-auto pr-1 sm:pr-2">
             {filteredIcons.map(({ value: iconValue, icon: Icon, label }) => (
               <Button
                 key={iconValue}

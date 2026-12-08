@@ -110,8 +110,8 @@ export function UnifiedDateRangeInput({
   return (
     <div className={cn("w-full", className)}>
       <HeroUIProvider locale={dateLocale}>
-        <div className="flex items-center gap-2">
-          <div className="flex-1">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="min-w-[125px] flex-1">
             <DateInput
               value={range.start}
               onChange={handleStartChange}
@@ -127,7 +127,7 @@ export function UnifiedDateRangeInput({
             />
           </div>
           <span className="text-muted-foreground">-</span>
-          <div className="flex-1 relative">
+          <div className="min-w-[125px] flex-1 relative">
             <DateInput
               value={isPresent ? null : range.end}
               onChange={handleEndChange}

@@ -217,7 +217,7 @@ export default function AIPolishDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className={cn(
-          "sm:max-w-[1000px]",
+          "w-[95vw] max-h-[92dvh] overflow-y-auto p-4 sm:p-6 sm:max-w-[1000px]",
           "bg-white dark:bg-popover",
           "border-neutral-200 dark:border-border",
           "rounded-2xl shadow-2xl dark:shadow-none"
@@ -232,23 +232,23 @@ export default function AIPolishDialog({
           e.preventDefault();
         }}
       >
-        <DialogHeader className="pb-6">
+        <DialogHeader className="pb-3 sm:pb-6">
           <DialogTitle
             className={cn(
-              "flex items-center gap-2 text-2xl",
+              "flex items-center gap-2 text-lg sm:text-2xl",
               "text-neutral-800 dark:text-foreground"
             )}
           >
             <Sparkles
               className={cn(
-                "h-6 w-6 text-primary"
+                "h-5 w-5 sm:h-6 sm:w-6 text-primary"
               )}
             />
             {t("title")}
           </DialogTitle>
           <DialogDescription
             className={cn(
-              "text-base",
+              "text-sm sm:text-base",
               "text-neutral-600 dark:text-muted-foreground"
             )}
           >
@@ -287,7 +287,7 @@ export default function AIPolishDialog({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2 px-3">
               <div
@@ -310,7 +310,7 @@ export default function AIPolishDialog({
                 "relative rounded-xl border",
                 "bg-neutral-50 dark:bg-secondary/50",
                 "border-neutral-200 dark:border-border",
-                "p-6 h-[400px] overflow-auto shadow-sm"
+                "p-4 sm:p-6 h-[180px] sm:h-[240px] md:h-[400px] overflow-auto shadow-sm"
               )}
             >
               <Streamdown
@@ -347,7 +347,7 @@ export default function AIPolishDialog({
                 "relative rounded-xl border",
                 "bg-primary/[0.03] dark:bg-secondary/50",
                 "border-primary/20 dark:border-border",
-                "p-6 h-[400px] overflow-auto shadow-sm scroll-smooth"
+                "p-4 sm:p-6 h-[180px] sm:h-[240px] md:h-[400px] overflow-auto shadow-sm scroll-smooth"
               )}
             >
               <Streamdown
@@ -364,7 +364,7 @@ export default function AIPolishDialog({
           </div>
         </div>
 
-        <DialogFooter className="mt-6 flex items-center gap-3">
+        <DialogFooter className="mt-4 sm:mt-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
           <Button
             onClick={handlePolish}
             disabled={isPolishing}

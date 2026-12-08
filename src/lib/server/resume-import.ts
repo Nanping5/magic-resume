@@ -13,6 +13,7 @@ import {
   type PdfImportConnection,
 } from "../../config/pdf-import";
 import {
+  IMAGE_IMPORT_PROMPT,
   parseJsonPayload,
   ResumeImportError,
   RESUME_IMPORT_PROMPT,
@@ -20,6 +21,7 @@ import {
   validateResume,
   VISION_TEST_PROMPT,
 } from "../resume-import-schema";
+import { validateImageDataUrlList } from "../image-import";
 import { validateMarkdownInput } from "../markdown-import";
 import {
   assertOfficialAIQuota,
@@ -42,6 +44,7 @@ export { readAIOutput as readVisionOutput } from "./ai-provider";
 
 type ImportInput = PdfImportConnection & (
   { format: "pdf"; images: string[]; pdfFile?: undefined; test: boolean } |
+  { format: "image"; images: string[]; pdfFile?: undefined; test: false } |
   {
     format: "pdf";
     images?: undefined;
@@ -62,6 +65,7 @@ export function validateImportInput(value: unknown): ImportInput {
   if (!ALL_AI_PROVIDERS.includes(provider)) throw new ResumeImportError("invalidProvider");
   const preset = provider === "official" ? undefined : PDF_IMPORT_PRESETS[provider];
   const isMarkdown = body.format === "markdown";
+  const isImage = body.format === "image";
   const hasNativePdfData = typeof body.pdfData === "string";
   const connection = validateAIConnection(
     { ...body, provider, model: body.model ?? preset?.model },
@@ -69,12 +73,19 @@ export function validateImportInput(value: unknown): ImportInput {
       ? undefined
       : {
           requirePdf: true,
-          requireNativePdf: hasNativePdfData,
+          requireNativePdf: hasNativePdfData && !isImage,
         }
   );
   if (isMarkdown) {
     if (body.test || body.images !== undefined || body.pdfData !== undefined) throw new ResumeImportError("invalidRequest");
     return { ...connection, format: "markdown", markdown: validateMarkdownInput(body.markdown), test: false };
+  }
+  if (isImage) {
+    if (body.test || body.pdfData !== undefined || body.markdown !== undefined) {
+      throw new ResumeImportError("invalidRequest");
+    }
+    const images = validateImageDataUrlList(body.images, MAX_PDF_REQUEST_BYTES);
+    return { ...connection, format: "image", images, test: false };
   }
   if (body.format !== undefined && body.format !== "pdf") throw new ResumeImportError("invalidRequest");
 
@@ -119,6 +130,15 @@ function generationInput(input: ImportInput): AIGenerationInput {
     json: true,
     maxTokens: 8192,
   };
+  if (input.format === "image") {
+    return {
+      system: IMAGE_IMPORT_PROMPT,
+      text: "Extract this resume from the attached image(s) in order.",
+      images: input.images,
+      json: true,
+      maxTokens: 8192,
+    };
+  }
   if (input.pdfFile) {
     return {
       system: RESUME_IMPORT_PROMPT,

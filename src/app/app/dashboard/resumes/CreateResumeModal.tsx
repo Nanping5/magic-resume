@@ -214,14 +214,14 @@ export const CreateResumeModal = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent hideClose className="max-w-[1100px] w-[95vw] h-[90vh] sm:h-[85vh] p-0 overflow-hidden bg-white/95 dark:bg-popover backdrop-blur-2xl border-white/20 dark:border-border shadow-2xl rounded-[2rem] flex flex-col">
+            <DialogContent hideClose className="max-w-[1100px] w-[95vw] h-[92dvh] sm:h-[85vh] p-0 overflow-hidden bg-white/95 dark:bg-popover backdrop-blur-2xl border-white/20 dark:border-border shadow-2xl rounded-2xl sm:rounded-[2rem] flex flex-col">
                 {/* We keep an empty DialogTitle to satisfy accessibility requirements without taking up space */}
                 <DialogTitle className="sr-only">{t("dashboard.resumes.createDialog.title")}</DialogTitle>
 
                 <div className="relative w-full h-full min-h-0 flex flex-col">
                     {/* HEADER BAR */}
-                    <div className="flex-none px-8 py-6 flex items-center justify-between z-10">
-                        <div className="text-3xl font-extrabold tracking-tight text-foreground flex items-center">
+                    <div className="flex-none px-4 sm:px-8 py-4 sm:py-6 flex items-center justify-between z-10">
+                        <div className="text-xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center">
                             {t("dashboard.resumes.createDialog.title")}
                         </div>
                         <button
@@ -236,7 +236,7 @@ export const CreateResumeModal = ({
 
                     <div className="flex-1 min-h-0 relative w-full">
                         <ScrollArea className="h-full w-full">
-                            <div className="px-8 pb-10 max-w-7xl mx-auto space-y-7">
+                            <div className="px-4 sm:px-8 pb-8 sm:pb-10 max-w-7xl mx-auto space-y-5 sm:space-y-7">
                                 {/* SECTION 1: BLANK TEMPLATE */}
                                 <section>
                                     <div className="flex items-center mb-3">
@@ -283,7 +283,7 @@ export const CreateResumeModal = ({
                                         </h4>
                                         <div className="h-px bg-gray-200 dark:bg-secondary flex-1 ml-4" />
                                     </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6 sm:gap-8 hover:!shadow-none">
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-6 lg:gap-8 hover:!shadow-none">
                                         {NORMAL_TEMPLATES.map((template) => {
                                             const templateName = t(`dashboard.templates.${template.nameKey}.name`);
 
@@ -334,24 +334,24 @@ export const CreateResumeModal = ({
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
                                 transition={{ duration: 0.3, ease: "easeInOut" }}
-                                className="fixed inset-0 z-50 bg-white dark:bg-popover flex flex-col sm:flex-row overflow-hidden rounded-[2rem]"
+                                className="fixed inset-0 z-50 bg-white dark:bg-popover flex flex-col md:flex-row overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-[2rem]"
                             >
                                 {/* Left: Huge Preview Area */}
-                                <div className="flex-1 relative bg-gray-50 dark:bg-background flex flex-col items-center justify-center p-8 sm:p-12 h-full overflow-hidden">
-                                    <div className="p-6 flex justify-start w-full absolute top-0 left-0 z-20">
+                                <div className="relative bg-gray-50 dark:bg-background flex flex-col items-center justify-center p-4 pt-12 sm:p-8 md:p-12 h-[44dvh] min-h-[220px] shrink-0 md:h-full md:flex-1 md:shrink overflow-hidden">
+                                    <div className="p-3 sm:p-6 flex justify-start w-full absolute top-0 left-0 z-20">
                                         <button
                                             type="button"
                                             onClick={() => setPreviewTarget(null)}
-                                            className="rounded-full p-2 hover:bg-white/80 dark:hover:bg-secondary/80 transition-colors"
+                                            className="rounded-full p-2 bg-white/80 dark:bg-secondary/80 md:bg-transparent md:dark:bg-transparent shadow-sm md:shadow-none hover:bg-white/90 dark:hover:bg-secondary/90 transition-colors"
                                             aria-label={t("dashboard.resumes.createDialog.backToGrid")}
                                         >
-                                            <ChevronLeft className="w-5 h-5 text-gray-500 hover:text-primary dark:text-muted-foreground" />
+                                            <ChevronLeft className="w-5 h-5 text-gray-600 hover:text-primary dark:text-muted-foreground" />
                                         </button>
                                     </div>
 
                                     <motion.div
                                         layoutId={`card-container-${previewTarget.id || 'blank'}`}
-                                        className="w-full flex-1 flex flex-col items-center justify-center p-2 min-h-0"
+                                        className="w-full flex-1 flex flex-col items-center justify-center p-1 sm:p-2 min-h-0"
                                     >
                                         <motion.div
                                             layoutId={`card-image-${previewTarget.id || 'blank'}`}
@@ -369,22 +369,22 @@ export const CreateResumeModal = ({
                                 </div>
 
                                 {/* Right: Info Sidebar */}
-                                <div className="w-full sm:w-[400px] bg-white dark:bg-popover border-l border-gray-100 dark:border-border flex flex-col h-full shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.05)] relative z-10">
-                                    <div className="flex-1 p-10 flex flex-col justify-center">
+                                <div className="w-full md:w-[400px] bg-white dark:bg-popover border-t md:border-t-0 md:border-l border-gray-100 dark:border-border flex flex-col h-auto md:h-full shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.05)] relative z-10">
+                                    <div className="flex-1 p-5 sm:p-8 md:p-10 flex flex-col justify-center">
                                         <motion.div
                                             layoutId={`card-title-${previewTarget.id || 'blank'}`}
                                             className="inline-block"
                                         >
-                                            <h3 className="text-4xl font-black tracking-tight text-gray-900 dark:text-foreground mb-4">
+                                            <h3 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-gray-900 dark:text-foreground mb-3 md:mb-4">
                                                 {previewTarget.isBlank
                                                     ? t("dashboard.resumes.createDialog.blankTitle")
                                                     : t(`dashboard.templates.${previewTarget.nameKey}.name`)}
                                             </h3>
                                         </motion.div>
 
-                                        <div className="w-12 h-1.5 bg-primary rounded-full mb-6" />
+                                        <div className="w-12 h-1.5 bg-primary rounded-full mb-4 md:mb-6" />
 
-                                        <p className="text-gray-600 dark:text-muted-foreground text-lg leading-relaxed mb-10 font-medium">
+                                        <p className="text-gray-600 dark:text-muted-foreground text-sm sm:text-base md:text-lg leading-relaxed mb-6 md:mb-10 font-medium">
                                             {previewTarget.isBlank
                                                 ? t("dashboard.resumes.createDialog.blankPreviewDescription")
                                                 : t(`dashboard.templates.${previewTarget.nameKey}.description`)}
@@ -393,7 +393,7 @@ export const CreateResumeModal = ({
                                         <div className="space-y-4">
                                             <Button
                                                 size="lg"
-                                                className="w-full h-14 text-lg font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/25 transition-colors"
+                                                className="w-full h-12 md:h-14 text-base md:text-lg font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/25 transition-colors"
                                                 onClick={() => handleCreate(previewTarget)}
                                             >
                                                 {t("dashboard.resumes.createDialog.useThisTemplate")}

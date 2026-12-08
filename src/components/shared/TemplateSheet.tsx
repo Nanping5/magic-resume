@@ -75,7 +75,7 @@ const TemplatePreview = ({
   );
 };
 
-const TemplateSheet = () => {
+const TemplateSheet = ({ children }: { children?: React.ReactNode }) => {
   const t = useTranslations("templates");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -90,17 +90,20 @@ const TemplateSheet = () => {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <PanelsLeftBottom size={20} />
+        {children ?? <PanelsLeftBottom size={20} />}
       </SheetTrigger>
-      <SheetContent side="left" className="w-1/2 sm:max-w-1/2">
+      <SheetContent
+        side="left"
+        className="w-[92vw] max-w-[92vw] sm:w-[75vw] sm:max-w-[75vw] md:w-1/2 md:max-w-1/2 p-4 sm:p-6"
+      >
         <SheetHeader>
           <SheetTitle>{t("switchTemplate")}</SheetTitle>
         </SheetHeader>
         <SheetDescription />
 
-        <div className="mt-4 h-[calc(100vh-8rem)]">
-          <ScrollArea className="h-full w-full pr-4">
-            <div className="grid grid-cols-4 gap-4 pb-8">
+        <div className="mt-4 h-[calc(100dvh-7.5rem)]">
+          <ScrollArea className="h-full w-full pr-2 sm:pr-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 pb-8">
               {DEFAULT_TEMPLATES.map((template) => (
                 <TemplatePreview
                   key={template.id}

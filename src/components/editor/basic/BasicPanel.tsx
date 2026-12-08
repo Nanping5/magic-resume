@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { PlusCircle, GripVertical, Trash2, Eye, EyeOff, Underline } from "lucide-react";
-import { Reorder, AnimatePresence, motion } from "framer-motion";
+import { Reorder, AnimatePresence, motion, useDragControls } from "framer-motion";
 import { useTranslations } from "@/i18n/compat/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,18 +36,21 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
   onReorderEnd,
 }) => {
   const t = useTranslations("workbench.basicPanel");
+  const dragControls = useDragControls();
 
   return (
     <Reorder.Item
       value={field}
       id={field.id}
-      className="group touch-none list-none"
+      className="group list-none"
+      dragListener={false}
+      dragControls={dragControls}
       onDragEnd={onReorderEnd}
     >
       <motion.div
         {...itemAnimations}
         className={cn(
-          "grid grid-cols-[auto,auto,1fr,1fr,auto,auto] gap-3 items-center p-3",
+          "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[auto,auto,1fr,1fr,auto,auto] gap-2.5 sm:gap-3 items-center p-3",
           "bg-card rounded-xl",
           "border border-border",
           "transition-all duration-200",
@@ -55,10 +58,13 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
           !field.visible && "!opacity-60"
         )}
       >
-        <div className="flex items-center justify-center">
+        <div
+          className="flex items-center justify-center touch-none cursor-grab active:cursor-grabbing py-1"
+          onPointerDown={(e) => dragControls.start(e)}
+        >
           <GripVertical
             className={cn(
-              "w-4 h-4 cursor-grab active:cursor-grabbing",
+              "w-4 h-4",
               "text-muted-foreground",
               "transition-colors duration-200",
               "group-hover:text-foreground"
@@ -81,6 +87,7 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
           }
           placeholder={t("customFields.placeholders.label")}
           className={cn(
+            "min-w-0",
             "bg-background/50",
             "border-border",
             "focus:border-primary",
@@ -97,6 +104,7 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
           }
           placeholder={t("customFields.placeholders.value")}
           className={cn(
+            "col-span-3 sm:col-span-1 min-w-0",
             "bg-background/50",
             "border-border",
             "focus:border-primary",
@@ -104,7 +112,7 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
           )}
         />
 
-        <div className="flex items-center gap-2 whitespace-nowrap">
+        <div className="col-span-2 sm:col-span-1 flex items-center gap-2 whitespace-nowrap">
           <Switch
             checked={field.displayLabel ?? false}
             onCheckedChange={(checked) =>
@@ -119,7 +127,7 @@ const CustomField: React.FC<CustomFieldProps> = React.memo(({
           </span>
         </div>
 
-        <div className="flex items-center space-x-1">
+        <div className="flex items-center justify-self-end sm:justify-self-auto space-x-1">
           <Button
             variant="ghost"
             size="sm"
@@ -185,29 +193,36 @@ const BasicFieldRow: React.FC<BasicFieldRowProps> = React.memo(
     onDelete,
     onReorderEnd,
   }) => {
+    const dragControls = useDragControls();
+    const isDraggable = field.key !== "name" && field.key !== "title";
+
     return (
       <Reorder.Item
         value={field}
         id={field.id}
-        className="group touch-none list-none"
-        dragListener={field.key !== "name" && field.key !== "title"}
+        className="group list-none"
+        dragListener={false}
+        dragControls={dragControls}
         onDragEnd={onReorderEnd}
       >
         <motion.div
           {...itemAnimations}
           className={cn(
-            "flex items-center gap-2 px-3 py-4",
+            "flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-3 sm:py-4",
             "bg-card",
             "rounded-lg ",
             "transition-all duration-200",
             !field.visible && "opacity-75"
           )}
         >
-          {field.key !== "name" && field.key !== "title" && (
-            <div className="shrink-0">
+          {isDraggable && (
+            <div
+              className="shrink-0 touch-none cursor-grab active:cursor-grabbing py-1"
+              onPointerDown={(e) => dragControls.start(e)}
+            >
               <GripVertical
                 className={cn(
-                  "w-5 h-5 cursor-grab active:cursor-grabbing",
+                  "w-5 h-5",
                   "text-muted-foreground",
                   "hover:text-foreground",
                   "transition-colors duration-200"
@@ -217,13 +232,13 @@ const BasicFieldRow: React.FC<BasicFieldRowProps> = React.memo(
           )}
 
           <div className="flex flex-1 min-w-0 items-center">
-            {field.key !== "name" && field.key !== "title" && (
+            {isDraggable && (
               <IconSelector
                 value={selectedIcon}
                 onChange={(icon) => onIconChange(field.key, icon)}
               />
             )}
-            <div className="w-14 shrink-0 ml-1 text-sm font-medium text-foreground">
+            <div className="w-12 sm:w-14 shrink-0 ml-1 text-xs sm:text-sm font-medium text-foreground">
               {labelText}
             </div>
             <div className="relative flex-1 min-w-0">
@@ -475,7 +490,7 @@ const BasicPanel: React.FC = () => {
   }, [updateBasicInfo]);
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-5 sm:space-y-6 p-3.5 sm:p-6">
       <div className="space-y-6">
         <div className="space-y-2">
           <h2 className="text-lg font-medium">{t("layout")}</h2>
@@ -610,9 +625,9 @@ const BasicPanel: React.FC = () => {
                       />
                     </div>
 
-                    <div className="mt-4">
-                      <div className="flex items-center ml-3 space-x-2">
-                        <div className=" w-[110px]">Access Token</div>
+                    <div className="mt-4 space-y-3 sm:space-y-4">
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:ml-3 sm:gap-2">
+                        <div className="text-xs sm:text-sm sm:w-[110px] shrink-0">Access Token</div>
                         <Input
                           placeholder="请输入github access token"
                           className="flex-1"
@@ -625,8 +640,8 @@ const BasicPanel: React.FC = () => {
                           }
                         />
                       </div>
-                      <div className="flex items-center ml-3 mt-4 space-x-2">
-                        <div className="w-[110px]">UseName</div>
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:ml-3 sm:gap-2">
+                        <div className="text-xs sm:text-sm sm:w-[110px] shrink-0">UseName</div>
                         <Input
                           className="flex-1"
                           placeholder="请输入github username"

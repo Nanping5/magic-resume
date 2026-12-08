@@ -3,10 +3,16 @@ import { MAX_PDF_REQUEST_BYTES, PDF_IMPORT_TIMEOUT_MS, type PdfImportConnection 
 import { combineAbortSignals } from "@/lib/abort-signal";
 import { ResumeImportError } from "@/lib/resume-import-schema";
 import type { Translator } from "@/i18n/compat/utils";
+import { validateImageDataUrlList } from "./image-import";
 import { validateMarkdownInput } from "./markdown-import";
 
 export async function requestPdfImport(connection: PdfImportConnection, images: string[], test = false, signal?: AbortSignal) {
   return requestResumeImport(connection, { images, test }, signal);
+}
+
+export async function requestImageImport(connection: PdfImportConnection, images: string[], signal?: AbortSignal) {
+  const validatedImages = validateImageDataUrlList(images, MAX_PDF_REQUEST_BYTES);
+  return requestResumeImport(connection, { format: "image", images: validatedImages }, signal);
 }
 
 export function normalizePdfDataUrl(dataUrl: string): string {
@@ -59,8 +65,8 @@ async function requestResumeImport(connection: PdfImportConnection, payload: obj
   }
 }
 
-export function pdfImportErrorMessage(error: unknown, t: Translator) {
-  const code = error instanceof ResumeImportError ? error.code : "invalidPdf";
+export function pdfImportErrorMessage(error: unknown, t: Translator, fallbackCode = "invalidPdf") {
+  const code = error instanceof ResumeImportError ? error.code : fallbackCode;
   const key = `dashboard.resumes.importDialog.errors.${code}`;
   const message = t(key);
   return message === key ? t("dashboard.resumes.importDialog.importFailed") : message;
