@@ -12,7 +12,17 @@ export const AI_PROVIDERS = [
   "doubao",
 ] as const;
 
+export const VISIBLE_AI_PROVIDERS = [
+  "openai",
+  "gemini",
+  "deepseek",
+  "anthropic",
+  "qwen",
+  "doubao",
+] as const;
+
 export type UserAIProvider = (typeof AI_PROVIDERS)[number];
+export type VisibleUserAIProvider = (typeof VISIBLE_AI_PROVIDERS)[number];
 export type AIProvider = UserAIProvider | typeof OFFICIAL_AI_PROVIDER;
 export const ALL_AI_PROVIDERS = [OFFICIAL_AI_PROVIDER, ...AI_PROVIDERS] as const;
 

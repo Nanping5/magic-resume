@@ -46,7 +46,7 @@ function OrcaCallback() {
       if (!active || current.controller.signal.aborted) return;
       saveCredential(credential.apiKey, "oauth");
       toast.success(t("connected"));
-      void navigate({ to: "/app/dashboard/ai", search: { provider: "orcarouter" }, replace: true });
+      void navigate({ to: "/app/dashboard/ai", search: {}, replace: true });
     }).catch((failure: unknown) => {
       if (active) setError(orcaErrorToken(failure) ?? "signInUnavailable");
     });
@@ -67,7 +67,7 @@ function OrcaCallback() {
           {t(error ? `errors.${error}` : "callbackProgress")}
         </p>
         {error && (
-          <Link to="/app/dashboard/ai" search={{ provider: "orcarouter" }} replace
+          <Link to="/app/dashboard/ai" search={{}} replace
             className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
             {t("returnToSettings")}
           </Link>

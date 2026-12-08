@@ -39,15 +39,18 @@ export function ModelAssignment({
       {(["text", "pdf"] as const).map((task) => {
         const options = models.filter(
           (model) =>
+            model.provider !== "orcarouter" &&
             isModelConfigured(model) &&
             !model.needsReauth &&
             (task === "text" || canModelParsePdf(model)),
         );
         const selectedId = task === "text" ? textModelId : pdfModelId;
-        const selectedModel = models.find((m) => m.id === selectedId);
+        const selectedModel = models.find(
+          (m) => m.id === selectedId && m.provider !== "orcarouter",
+        );
+        const effectiveSelectedId = selectedModel ? selectedId : null;
         const Icon = task === "text" ? PenLine : FileScan;
-        const needsReauth = selectedModel?.needsReauth === true;
-        const isAssigned = !!selectedId && !needsReauth;
+        const isAssigned = !!effectiveSelectedId;
 
         return (
           <article
@@ -75,11 +78,7 @@ export function ModelAssignment({
               </div>
 
               {/* Right Header Status Badge */}
-              {needsReauth ? (
-                <span className="rounded-full border border-destructive/30 bg-destructive/5 px-2.5 py-1 text-[11px] text-destructive">
-                  {t("orca.reauthRequired")}
-                </span>
-              ) : isAssigned ? (
+              {isAssigned ? (
                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   {t("active")}
@@ -94,7 +93,7 @@ export function ModelAssignment({
 
             <div className="mt-4">
               <Select
-                value={selectedId ?? "none"}
+                value={effectiveSelectedId ?? "none"}
                 onValueChange={(value) =>
                   onAssign(task, value === "none" ? null : value)
                 }
@@ -104,12 +103,12 @@ export function ModelAssignment({
                   className={cn(
                     "h-11 min-w-0 rounded-xl border border-border/80 bg-background/65 px-3 text-sm font-medium shadow-[inset_0_1px_2px_rgba(28,28,24,0.025)] transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none",
                     "hover:border-foreground/25 hover:bg-background focus:border-foreground/30 focus:ring-2 focus:ring-foreground/10 focus:ring-offset-0 data-[state=open]:border-foreground/30 data-[state=open]:bg-background",
-                    !selectedId && "text-muted-foreground font-normal",
+                    !effectiveSelectedId && "text-muted-foreground font-normal",
                   )}
                 >
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pr-1.5">
                     <div className="flex min-w-0 items-center gap-2.5 truncate">
-                      {selectedId ? (
+                      {effectiveSelectedId ? (
                         <>
                           {selectedModel ? (
                             <ProviderMark
@@ -127,7 +126,7 @@ export function ModelAssignment({
                           <span className="truncate text-foreground">
                             {selectedModel
                               ? modelDisplayName(selectedModel)
-                              : selectedId}
+                              : effectiveSelectedId}
                           </span>
                         </>
                       ) : (

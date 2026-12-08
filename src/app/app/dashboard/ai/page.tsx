@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Trash2,
   Wifi,
-  Info,
   SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,10 +29,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTranslations } from "@/i18n/compat/client";
 import {
-  AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
   BUILTIN_AI_MODELS,
   OFFICIAL_AI_PROVIDER,
+  VISIBLE_AI_PROVIDERS,
   createBuiltinModelProfile,
   getModelPdfMode,
   isModelConfigured,
@@ -43,17 +42,14 @@ import {
   type BuiltinAIModel,
   type ModelCapabilitySource,
   type PdfSupportMode,
+  type VisibleUserAIProvider,
 } from "@/config/ai-models";
-import { useOrcaConnectSession } from "@/hooks/useOrcaConnect";
 import { ProviderKeyInput } from "./ProviderKeyInput";
-import { useOrcaModels } from "@/hooks/useOrcaModels";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
 import { cn } from "@/lib/utils";
 import { ResumeImportError } from "@/lib/resume-import-schema";
 import { upstreamErrorMessage } from "@/lib/upstream-error";
 import { ModelAssignment } from "./ModelAssignment";
-import { OrcaAuthPanel, OrcaConnectButton } from "./OrcaAuthPanel";
-import { OrcaModelSelector } from "./OrcaModelSelector";
 import { ProviderMark } from "./ProviderMark";
 import { useModelTest } from "./useModelTest";
 
@@ -308,27 +304,41 @@ export default function AISettingsPage() {
     void loadOfficialAI();
   }, [loadOfficialAI]);
 
+  const isVisibleUserProvider = (value: AIProvider): value is VisibleUserAIProvider =>
+    VISIBLE_AI_PROVIDERS.some((item) => item === value);
+
   const visibleProviders: AIProvider[] = officialAI.enabled
-    ? [OFFICIAL_AI_PROVIDER, ...AI_PROVIDERS]
-    : [...AI_PROVIDERS];
+    ? [OFFICIAL_AI_PROVIDER, ...VISIBLE_AI_PROVIDERS]
+    : [...VISIBLE_AI_PROVIDERS];
 
   const [provider, setProvider] = useState<AIProvider>(() => {
-    if (requestedProvider && (requestedProvider !== OFFICIAL_AI_PROVIDER || officialAI.enabled)) {
+    if (
+      requestedProvider &&
+      (requestedProvider === OFFICIAL_AI_PROVIDER
+        ? officialAI.enabled
+        : isVisibleUserProvider(requestedProvider))
+    ) {
       return requestedProvider;
     }
     const selected = models.find((model) => model.id === textModelId);
-    if (selected?.provider && (selected.provider !== OFFICIAL_AI_PROVIDER || officialAI.enabled)) {
+    if (
+      selected?.provider &&
+      (selected.provider === OFFICIAL_AI_PROVIDER
+        ? officialAI.enabled
+        : isVisibleUserProvider(selected.provider))
+    ) {
       return selected.provider;
     }
     if (officialAI.enabled) return OFFICIAL_AI_PROVIDER;
-    return models[0]?.provider ?? "orcarouter";
+    const firstVisible = models.find((model) => isVisibleUserProvider(model.provider));
+    return firstVisible?.provider ?? VISIBLE_AI_PROVIDERS[0];
   });
 
   const hasAutoSelectedOfficial = useRef(false);
   useEffect(() => {
     if (!officialAILoaded) return;
     if (!officialAI.enabled && provider === OFFICIAL_AI_PROVIDER) {
-      setProvider(AI_PROVIDERS[0]);
+      setProvider(VISIBLE_AI_PROVIDERS[0]);
       return;
     }
     if (
@@ -338,7 +348,7 @@ export default function AISettingsPage() {
     ) {
       const selected = models.find((model) => model.id === textModelId);
       const hasUserConfiguredKey = models.some(
-        (m) => m.provider !== OFFICIAL_AI_PROVIDER && m.apiKey.trim(),
+        (m) => isVisibleUserProvider(m.provider) && m.apiKey.trim(),
       );
       if (selected?.provider === OFFICIAL_AI_PROVIDER || !hasUserConfiguredKey) {
         setProvider(OFFICIAL_AI_PROVIDER);
@@ -348,15 +358,9 @@ export default function AISettingsPage() {
   }, [officialAILoaded, officialAI.enabled, provider, requestedProvider, models, textModelId]);
 
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
-  const [fetchingOtherModels, setFetchingOtherModels] = useState(false);
+  const [fetchingModels, setFetchingModels] = useState(false);
   const [customModelInput, setCustomModelInput] = useState("");
   const [addingCustomModel, setAddingCustomModel] = useState(false);
-  const orca = useOrcaModels(provider === "orcarouter");
-  const orcaConnect = useOrcaConnectSession();
-  useEffect(() => {
-    if (provider !== "orcarouter") orcaConnect.reset();
-  }, [provider, orcaConnect.reset]);
-  const fetchingModels = provider === "orcarouter" ? orca.loading : fetchingOtherModels;
   const [modelListOpen, setModelListOpen] = useState(false);
   const customAddRevision = useRef(0);
   const customAddController = useRef<AbortController | null>(null);
@@ -422,8 +426,7 @@ export default function AISettingsPage() {
   };
 
   useEffect(() => {
-    for (const item of AI_PROVIDERS) {
-      if (item === "orcarouter") continue;
+    for (const item of VISIBLE_AI_PROVIDERS) {
       const apiKey = getProviderKey(item);
       const baseUrl = getProviderBaseUrl(item);
       if (
@@ -446,7 +449,7 @@ export default function AISettingsPage() {
   const providerKey = getProviderKey(provider);
   const providerDefinition = AI_PROVIDER_DEFINITIONS[provider];
   const providerBaseUrl =
-    provider === "orcarouter" || provider === OFFICIAL_AI_PROVIDER
+    provider === OFFICIAL_AI_PROVIDER
       ? providerDefinition.baseUrl
       : getProviderBaseUrl(provider);
 
@@ -460,7 +463,7 @@ export default function AISettingsPage() {
     modelFetchController.current = null;
     setFetchedModels([]);
     setModelListOpen(false);
-    setFetchingOtherModels(false);
+    setFetchingModels(false);
     setCustomModelInput("");
 
     return () => {
@@ -496,7 +499,6 @@ export default function AISettingsPage() {
 
   const fetchProviderModels = async () => {
     if (provider === OFFICIAL_AI_PROVIDER) return;
-    if (provider === "orcarouter") return orca.refresh();
     if (!providerKey.trim()) {
       toast.error(t("fetchModels.noKey"));
       return;
@@ -509,7 +511,7 @@ export default function AISettingsPage() {
     modelFetchController.current?.abort();
     const controller = new AbortController();
     modelFetchController.current = controller;
-    setFetchingOtherModels(true);
+    setFetchingModels(true);
     setFetchedModels([]);
     setModelListOpen(false);
 
@@ -552,7 +554,7 @@ export default function AISettingsPage() {
     } finally {
       if (requestRevision === modelFetchRevision.current) {
         modelFetchController.current = null;
-        setFetchingOtherModels(false);
+        setFetchingModels(false);
       }
     }
   };
@@ -806,9 +808,6 @@ export default function AISettingsPage() {
                     <span>{t("getKey")}</span>
                     <ExternalLink aria-hidden="true" className="h-3 w-3" />
                   </a>
-                  {provider === "orcarouter" && (
-                    <OrcaConnectButton profile={orca.credential} connect={orcaConnect} />
-                  )}
                 </div>
               )}
             </div>
@@ -870,21 +869,12 @@ export default function AISettingsPage() {
               <>
                 {/* API Key Input Section */}
                 <div className="mt-6 space-y-3">
-                  {provider === "orcarouter" ? (
-                    <OrcaAuthPanel
-                      profile={orca.credential}
-                      onKeyChange={orca.setApiKey}
-                      connect={orcaConnect}
-                      onClearKey={orca.clearCredential}
-                    />
-                  ) : (
-                    <ProviderKeyInput
-                      key={provider}
-                      id="provider-key"
-                      value={providerKey}
-                      onChange={(value) => syncProviderModels(provider, value)}
-                    />
-                  )}
+                  <ProviderKeyInput
+                    key={provider}
+                    id="provider-key"
+                    value={providerKey}
+                    onChange={(value) => syncProviderModels(provider, value)}
+                  />
 
                   {/* OpenAI Compatible Service Endpoint */}
                   {provider === "openai" && (
@@ -920,79 +910,68 @@ export default function AISettingsPage() {
                   )}
 
                   {/* Manual Custom Model Input with Auto Capability Detection */}
-                  {provider !== "orcarouter" && (
-                    <form
-                      onSubmit={handleManualAddCustomModel}
-                      className="rounded-lg border border-border/60 bg-background/40 p-3.5"
+                  <form
+                    onSubmit={handleManualAddCustomModel}
+                    className="rounded-lg border border-border/60 bg-background/40 p-3.5"
+                  >
+                    <Label
+                      htmlFor="custom-model-id"
+                      className="mb-2 block text-xs font-medium text-foreground"
                     >
-                      <Label
-                        htmlFor="custom-model-id"
-                        className="mb-2 block text-xs font-medium text-foreground"
+                      {t("customModelAdd.title")}
+                    </Label>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Input
+                        id="custom-model-id"
+                        value={customModelInput}
+                        onChange={(e) => setCustomModelInput(e.target.value)}
+                        placeholder={t("customModelAdd.placeholder")}
+                        className="h-9 flex-1 rounded-lg border-border/80 bg-background font-mono text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="outline"
+                        disabled={addingCustomModel || !customModelInput.trim()}
+                        className="h-9 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-medium"
                       >
-                        {t("customModelAdd.title")}
-                      </Label>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <Input
-                          id="custom-model-id"
-                          value={customModelInput}
-                          onChange={(e) => setCustomModelInput(e.target.value)}
-                          placeholder={t("customModelAdd.placeholder")}
-                          className="h-9 flex-1 rounded-lg border-border/80 bg-background font-mono text-xs"
-                        />
-                        <Button
-                          type="submit"
-                          size="sm"
-                          variant="outline"
-                          disabled={addingCustomModel || !customModelInput.trim()}
-                          className="h-9 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-medium"
-                        >
-                          {addingCustomModel ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Plus className="h-3.5 w-3.5" />
-                          )}
-                          <span>
-                            {addingCustomModel
-                              ? t("customModelAdd.detecting")
-                              : t("customModelAdd.button")}
-                          </span>
-                        </Button>
-                      </div>
-                    </form>
-                  )}
+                        {addingCustomModel ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {addingCustomModel
+                            ? t("customModelAdd.detecting")
+                            : t("customModelAdd.button")}
+                        </span>
+                      </Button>
+                    </div>
+                  </form>
                 </div>
 
                 {/* Built-in & Custom Models Grid */}
-                <div className="mt-8" data-testid="orca-model-grid">
+                <div className="mt-8" data-testid="model-grid">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <h3 className="font-sans text-sm font-semibold tracking-tight text-foreground">
                         {t("availableModels")}
                       </h3>
                       <span
-                        data-testid="orca-model-count"
+                        data-testid="model-count"
                         className="rounded-md bg-secondary/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
                       >
-                        {provider === "orcarouter" && orca.status !== "ready"
-                          ? t(`orca.catalogStatus.${orca.status}`)
-                          : t("modelCount", {
-                              count:
-                                provider === "orcarouter"
-                                  ? orca.catalogCount
-                                  : providerProfiles.length + customProfiles.length,
-                            })}
+                        {t("modelCount", {
+                          count: providerProfiles.length + customProfiles.length,
+                        })}
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        data-testid="orca-refresh-models"
+                        data-testid="refresh-models"
                         onClick={fetchProviderModels}
-                        disabled={
-                          fetchingModels ||
-                          (provider === "orcarouter" &&
-                            (!orca.credential.apiKey.trim() || orca.credential.needsReauth))
-                        }
+                        disabled={fetchingModels}
                         className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {fetchingModels ? (
@@ -1003,28 +982,13 @@ export default function AISettingsPage() {
                         {t(
                           fetchingModels
                             ? "fetchModels.loading"
-                            : provider === "orcarouter" && orca.status === "error"
-                              ? "fetchModels.retry"
-                              : "fetchModels.button",
+                            : "fetchModels.button",
                         )}
                       </button>
                     </div>
                   </div>
 
-                  {provider === "orcarouter" && orca.status === "idle" && !orca.loading && (
-                    <div className="mb-4 flex min-h-[72px] items-center gap-3 rounded-xl border border-border/70 bg-background/30 px-4 py-4 text-xs leading-5 text-muted-foreground">
-                      <Info aria-hidden="true" className="h-4 w-4 shrink-0" />
-                      <p>
-                        {t(
-                          orca.credential.apiKey.trim()
-                            ? "orca.catalogIdle"
-                            : "orca.catalogConnectHint",
-                        )}
-                      </p>
-                    </div>
-                  )}
-
-                  {provider !== "orcarouter" && fetchedModels.length > 0 && (
+                  {fetchedModels.length > 0 && (
                     <div className="mb-4 overflow-hidden rounded-xl border border-border/70 bg-background/60">
                       <button
                         type="button"
@@ -1097,19 +1061,6 @@ export default function AISettingsPage() {
                         </div>
                       )}
                     </div>
-                  )}
-
-                  {provider === "orcarouter" && (orca.status !== "idle" || orca.loading) && (
-                    <OrcaModelSelector
-                      models={orca.options}
-                      totalCount={orca.catalogCount}
-                      status={orca.status}
-                      selectedId={orca.selectedId}
-                      onSelect={orca.selectModel}
-                      query={orca.query}
-                      onQueryChange={orca.setQuery}
-                      loading={fetchingModels}
-                    />
                   )}
 
                   <div className="grid gap-4 xl:grid-cols-2">

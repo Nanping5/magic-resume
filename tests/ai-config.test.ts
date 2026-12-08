@@ -5,6 +5,7 @@ import {
   AI_PROVIDERS,
   AI_PROVIDER_DEFINITIONS,
   BUILTIN_AI_MODELS,
+  VISIBLE_AI_PROVIDERS,
   createBuiltinModelProfile,
   createModelProfile,
   getTaskModel,
@@ -286,4 +287,16 @@ test("invalid and dangling saved assignments cannot select a missing model", () 
     }),
     false,
   );
+});
+
+test("frontend visible AI providers exclude orcarouter while preserving supported providers", () => {
+  assert.equal((VISIBLE_AI_PROVIDERS as readonly string[]).includes("orcarouter"), false);
+  assert.deepEqual(VISIBLE_AI_PROVIDERS, [
+    "openai",
+    "gemini",
+    "deepseek",
+    "anthropic",
+    "qwen",
+    "doubao",
+  ]);
 });
