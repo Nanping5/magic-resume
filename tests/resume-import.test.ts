@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   PDF_IMPORT_PRESETS,
@@ -16,6 +16,29 @@ import {
   parseJsonPayload,
   validateResume,
 } from "../src/lib/resume-import-schema";
+
+const MINERU_ENV_KEYS = [
+  "MINERU_ENABLED",
+  "MINERU_API_KEY",
+  "MINERU_BASE_URL",
+  "MINERU_ALLOW_BYOK",
+] as const;
+
+const savedMineruEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const key of MINERU_ENV_KEYS) {
+    savedMineruEnv[key] = process.env[key];
+    delete process.env[key];
+  }
+});
+
+afterEach(() => {
+  for (const key of MINERU_ENV_KEYS) {
+    if (savedMineruEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedMineruEnv[key];
+  }
+});
 
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const sample = {

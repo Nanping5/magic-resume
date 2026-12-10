@@ -452,6 +452,7 @@ test("resumes.ts enforces streaming 10MB cap, MAX_RESUMES_PER_USER, and handles 
   const prevJwtSecret = process.env.JWT_SECRET;
   const prevMaxResumes = process.env.MAX_RESUMES_PER_USER;
   const prevTrustProxy = process.env.TRUST_PROXY;
+  const prevRateLimitDisabled = process.env.RATE_LIMIT_DISABLED;
   process.env.DATABASE_PATH = ":memory:";
   process.env.JWT_SECRET = "p1-reliability-test-secret-key-32-chars!";
   process.env.MAX_RESUMES_PER_USER = "2";
@@ -470,6 +471,8 @@ test("resumes.ts enforces streaming 10MB cap, MAX_RESUMES_PER_USER, and handles 
     else process.env.MAX_RESUMES_PER_USER = prevMaxResumes;
     if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
     else process.env.TRUST_PROXY = prevTrustProxy;
+    if (prevRateLimitDisabled === undefined) delete process.env.RATE_LIMIT_DISABLED;
+    else process.env.RATE_LIMIT_DISABLED = prevRateLimitDisabled;
   });
 
   const challenge = await createCaptchaChallenge({ includeCodeForTest: true });

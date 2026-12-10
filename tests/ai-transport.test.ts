@@ -68,4 +68,15 @@ test("model discovery uses AI_PROXY_URL for eligible Node providers and leaves o
   assert.equal(injected.status, 200);
   assert.equal(injectedCalls, 1);
   assert.equal(tunnels, 1, "an injected fetch must never be replaced by the proxy");
+
+  // With ALLOW_PRIVATE_AI_ENDPOINTS disabled, AI_PROXY_URL must NOT mask SSRF validation
+  // for private/loopback or unresolvable custom endpoints.
+  delete process.env.ALLOW_PRIVATE_AI_ENDPOINTS;
+  const blockedPrivate = await handleModelsRequest(
+    request("openai", `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`)
+  );
+  assert.equal(blockedPrivate.status, 400);
+  const blockedBody = (await blockedPrivate.json()) as { code?: string };
+  assert.equal(blockedBody.code, "invalidEndpoint");
+  assert.equal(tunnels, 1, "blocked private endpoint must never open a proxy tunnel");
 });

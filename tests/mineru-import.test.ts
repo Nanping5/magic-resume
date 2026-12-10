@@ -262,6 +262,22 @@ test("extractMarkdownFromZip rejects corrupt ZIPs, missing markdown, and ZIP bom
     () => extractMarkdownFromZip(bombZip, { maxOutputBytes: 4096 }),
     (err: unknown) => err instanceof ZipExtractError && err.reason === "entry_too_large"
   );
+
+  // Forged small uncompressedSize header (16 bytes) hiding a 100 KB deflated stream must still
+  // trigger inflateRawSync's maxOutputLength guard (ERR_BUFFER_TOO_LARGE -> entry_too_large).
+  const forgedBombZip = Buffer.from(bombZip);
+  const nameLen = forgedBombZip.readUInt16LE(26);
+  // Patch local file header uncompressedSize (offset 22)
+  forgedBombZip.writeUInt32LE(16, 22);
+  // Patch central directory header uncompressedSize (localHeader(30) + nameLen + compressedSize + 24)
+  const compressedSize = forgedBombZip.readUInt32LE(18);
+  const cdOffset = 30 + nameLen + compressedSize;
+  assert.equal(forgedBombZip.readUInt32LE(cdOffset), 0x02014b50);
+  forgedBombZip.writeUInt32LE(16, cdOffset + 24);
+  assert.throws(
+    () => extractMarkdownFromZip(forgedBombZip, { maxOutputBytes: 4096 }),
+    (err: unknown) => err instanceof ZipExtractError && err.reason === "entry_too_large"
+  );
 });
 
 // ---------------------------------------------------------------------------
