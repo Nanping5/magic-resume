@@ -30,6 +30,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((state) => state.user);
   const status = useAuthStore((state) => state.status);
   const sessionExpired = useAuthStore((state) => state.sessionExpired);
+  const isLoggingOut = useAuthStore((state) => state.isLoggingOut);
   const checkAuth = useAuthStore((state) => state.checkAuth);
   const loadResumes = useResumeStore((state) => state.loadResumes);
   const loadOfficialAI = useAIConfigStore((state) => state.loadOfficialAI);
@@ -41,7 +42,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [status, checkAuth]);
 
   useEffect(() => {
-    if (status === "unauthenticated") {
+    if (status === "unauthenticated" && !isLoggingOut) {
       const target = sanitizeRedirectPath(pathname);
       const params = new URLSearchParams();
       if (target && target !== "/app/dashboard/resumes") {
@@ -53,7 +54,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       const query = params.toString();
       router.replace(query ? `/login?${query}` : "/login");
     }
-  }, [status, sessionExpired, pathname, router]);
+  }, [status, isLoggingOut, sessionExpired, pathname, router]);
 
   useEffect(() => {
     if (status === "authenticated" && user?.id) {

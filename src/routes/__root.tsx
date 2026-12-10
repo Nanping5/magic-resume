@@ -91,11 +91,11 @@ function RootComponent() {
     <html lang={locale} suppressHydrationWarning>
       <head>
         <HeadContent />
+        <link rel="stylesheet" href={sonnerCss} />
         {/* Discover editor styles before the browser-only service chunk loads. */}
         {!forceLight && <>
           <link rel="stylesheet" href={appFontCss} />
           <link rel="stylesheet" href={tiptapCss} />
-          <link rel="stylesheet" href={sonnerCss} />
         </>}
         <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
         <link rel="icon" type="image/png" sizes="512x512" href="/icon.png?v=3" />

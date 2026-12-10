@@ -222,6 +222,15 @@
       "loadFailedTitle": "云端简历加载失败",
       "loadFailedDescription": "暂时无法获取你的简历列表，当前数据不会被视为空简历覆盖。",
       "retryLoad": "重新加载",
+      "legacyMigration": {
+        "title": "检测到 {count} 份旧版本地简历",
+        "description": "发现浏览器本地存储中的历史简历，可一键迁移至当前云端账号。",
+        "migrateButton": "迁移至云端",
+        "migratingButton": "迁移中...",
+        "dismissButton": "暂不迁移",
+        "successToast": "已成功迁移 {count} 份简历至云端",
+        "partialFailureToast": "已迁移 {imported} 份简历，仍有 {failed} 份失败（本地副本已保留）"
+      },
       "create": "新建简历",
       "newResume": "新建简历",
       "newResumeDescription": "创建一个新简历以开始。",
@@ -1342,7 +1351,13 @@
       "saving": "正在同步...",
       "error": "同步失败，点击重试",
       "bannerTitle": "云端存储已开启",
-      "bannerDescription": "当前账号的所有简历均自动保存在云端数据库中，跨设备登录即可同步管理。"
+      "bannerDescription": "当前账号的所有简历均自动保存在云端数据库中，跨设备登录即可同步管理。",
+      "errors": {
+        "conflict": "该简历已在其他标签页或设备更新，请刷新页面以避免覆盖最新内容",
+        "resumeLimitReached": "云端简历数量已达账号上限，请先删除旧简历后再保存",
+        "payloadTooLarge": "当前简历体积超过单份上限（10MB），请压缩图片或头像后重试",
+        "storageQuotaExceeded": "当前账号的云端总存储空间已满，请删除冗余简历或压缩图片后重试"
+      }
     }
   },
   "auth": {
@@ -1379,6 +1394,8 @@
     "checkingSession": "正在验证登录状态...",
     "loadingResumes": "正在加载云端简历...",
     "resumeNotFound": "未找到该简历，或您无权访问此简历",
+    "resumeLoadFailed": "加载简历失败，请检查网络后重试",
+    "retryLoadResume": "重试加载",
     "backToResumes": "返回我的简历",
     "errors": {
       "usernameRequired": "请输入用户名",

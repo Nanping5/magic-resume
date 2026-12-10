@@ -72,33 +72,35 @@ function WorkbenchRoutePage() {
   const setActiveResume = useResumeStore((state) => state.setActiveResume);
   const loadResumeById = useResumeStore((state) => state.loadResumeById);
   const fontFamily = resume?.globalSettings?.fontFamily;
-  const [fetchingSingle, setFetchingSingle] = useState(false);
-  const [notFoundError, setNotFoundError] = useState(false);
+  const [loadState, setLoadState] = useState<"idle" | "loading" | "notFound" | "error">("idle");
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setNotFoundError(false);
+    setLoadState("idle");
 
     if (useResumeStore.getState().resumes[id]) {
       setActiveResume(id);
       return;
     }
 
-    setFetchingSingle(true);
-    void loadResumeById(id).then((loaded) => {
+    setLoadState("loading");
+    void loadResumeById(id).then((result) => {
       if (cancelled) return;
-      setFetchingSingle(false);
-      if (loaded) {
+      if (result.status === "loaded") {
         setActiveResume(id);
+        setLoadState("idle");
+      } else if (result.status === "notFound") {
+        setLoadState("notFound");
       } else {
-        setNotFoundError(true);
+        setLoadState("error");
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [id, setActiveResume, loadResumeById]);
+  }, [id, retryNonce, setActiveResume, loadResumeById]);
 
   useEffect(() => {
     if (!resume) return;
@@ -108,7 +110,7 @@ function WorkbenchRoutePage() {
     });
   }, [id, resume, fontFamily, setActiveResume]);
 
-  if (!resume && (fetchingSingle || !isLoaded) && !notFoundError) {
+  if (!resume && (loadState === "loading" || (!isLoaded && loadState === "idle"))) {
     return (
       <div
         role="status"
@@ -120,7 +122,29 @@ function WorkbenchRoutePage() {
     );
   }
 
-  if (!resume && notFoundError) {
+  if (!resume && loadState === "error") {
+    return (
+      <div
+        role="alert"
+        className="min-h-dvh flex flex-col items-center justify-center gap-4 p-6 text-center"
+      >
+        <p className="text-base text-muted-foreground">{t("resumeLoadFailed")}</p>
+        <div className="flex items-center gap-3">
+          <Button onClick={() => setRetryNonce((n) => n + 1)}>
+            {t("retryLoadResume")}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => router.push("/app/dashboard/resumes")}
+          >
+            {t("backToResumes")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!resume) {
     return (
       <div
         role="alert"

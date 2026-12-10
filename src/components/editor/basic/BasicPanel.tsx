@@ -345,6 +345,27 @@ const BasicPanel: React.FC = () => {
   const t = useTranslations("workbench.basicPanel");
 
   useEffect(() => {
+    const nextBasicFields = basic?.fieldOrder
+      ? basic.fieldOrder.map((field) => ({
+          ...field,
+          visible: field.visible ?? true,
+        }))
+      : DEFAULT_FIELD_ORDER;
+    basicFieldsRef.current = nextBasicFields;
+    setBasicFields(nextBasicFields);
+  }, [basic?.fieldOrder]);
+
+  useEffect(() => {
+    const nextCustomFields =
+      basic?.customFields?.map((field) => ({
+        ...field,
+        visible: field.visible ?? true,
+      })) || [];
+    customFieldsRef.current = nextCustomFields;
+    setCustomFields(nextCustomFields);
+  }, [basic?.customFields]);
+
+  useEffect(() => {
     basicFieldsRef.current = basicFields;
   }, [basicFields]);
 

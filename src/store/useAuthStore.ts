@@ -14,10 +14,15 @@ export interface AuthActionResult {
   fieldErrors?: Record<string, string>;
 }
 
+export type AuthSyncMessage =
+  | { type: "logout"; senderId: string; ts: number }
+  | { type: "login"; senderId: string; user: AuthUser; ts: number };
+
 interface AuthStore {
   user: AuthUser | null;
   status: AuthStatus;
   sessionExpired: boolean;
+  isLoggingOut: boolean;
 
   checkAuth: (options?: { force?: boolean }) => Promise<AuthUser | null>;
   login: (username: string, password: string) => Promise<AuthActionResult>;
@@ -28,7 +33,8 @@ interface AuthStore {
     captchaId: string;
     captchaCode: string;
   }) => Promise<AuthActionResult>;
-  logout: () => Promise<void>;
+  logout: (options?: { keepLoggingOut?: boolean }) => Promise<void>;
+  clearLoggingOut: () => void;
   handleUnauthorized: () => void;
   clearSessionExpired: () => void;
 }
@@ -55,13 +61,18 @@ export function registerBeforeLogoutHook(hook: BeforeLogoutHook): () => void {
 async function runBeforeLogoutHooks() {
   const hooks = Array.from(beforeLogoutHooks);
   if (hooks.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {
-    setTimeout(resolve, 3000);
+    timer = setTimeout(resolve, 3000);
   });
-  await Promise.race([
-    Promise.allSettled(hooks.map((hook) => hook())).then(() => undefined),
-    timeout,
-  ]);
+  try {
+    await Promise.race([
+      Promise.allSettled(hooks.map((hook) => hook())).then(() => undefined),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 function notifySessionReset() {
@@ -74,12 +85,93 @@ function notifySessionReset() {
   }
 }
 
+const AUTH_SYNC_CHANNEL_NAME = "nam-resume-auth-sync";
+const AUTH_SYNC_STORAGE_KEY = "nam-resume-auth-sync-event";
+const TAB_ID =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 let inFlightCheck: Promise<AuthUser | null> | null = null;
+let authEpoch = 0;
+let lastExternalSyncKey = "";
+let authSyncChannel: BroadcastChannel | null = null;
+
+function getAuthSyncChannel(): BroadcastChannel | null {
+  if (typeof document === "undefined" || typeof BroadcastChannel === "undefined") {
+    return null;
+  }
+  if (!authSyncChannel) {
+    try {
+      authSyncChannel = new BroadcastChannel(AUTH_SYNC_CHANNEL_NAME);
+      (authSyncChannel as unknown as { unref?: () => void }).unref?.();
+    } catch {
+      authSyncChannel = null;
+    }
+  }
+  return authSyncChannel;
+}
+
+function broadcastAuthSync(
+  event: { type: "logout" } | { type: "login"; user: AuthUser }
+) {
+  if (typeof document === "undefined") return;
+  const message: AuthSyncMessage =
+    event.type === "logout"
+      ? { type: "logout", senderId: TAB_ID, ts: Date.now() }
+      : { type: "login", senderId: TAB_ID, user: event.user, ts: Date.now() };
+  try {
+    getAuthSyncChannel()?.postMessage(message);
+  } catch {
+    // Ignore channel errors
+  }
+  try {
+    window.localStorage?.setItem(AUTH_SYNC_STORAGE_KEY, JSON.stringify(message));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function applyExternalAuthSync(message: AuthSyncMessage): void {
+  if (!message || typeof message !== "object") return;
+  if (message.senderId === TAB_ID) return;
+  const dedupeKey = `${message.senderId}:${message.ts}:${message.type}:${message.type === "login" ? message.user?.id : ""}`;
+  if (dedupeKey === lastExternalSyncKey) return;
+  lastExternalSyncKey = dedupeKey;
+
+  if (message.type === "logout") {
+    authEpoch += 1;
+    notifySessionReset();
+    useAuthStore.setState({
+      user: null,
+      status: "unauthenticated",
+      sessionExpired: false,
+      isLoggingOut: false,
+    });
+    return;
+  }
+
+  if (message.type === "login" && message.user?.id) {
+    const state = useAuthStore.getState();
+    const prevUserId = state.user?.id;
+    if (prevUserId !== message.user.id || state.status !== "authenticated") {
+      authEpoch += 1;
+      notifySessionReset();
+      useAuthStore.setState({
+        user: message.user,
+        status: "authenticated",
+        sessionExpired: false,
+        isLoggingOut: false,
+      });
+    }
+  }
+}
 
 export const useAuthStore = create<AuthStore>((set, get) => ({
   user: null,
   status: "idle",
   sessionExpired: false,
+  isLoggingOut: false,
 
   checkAuth: async (options) => {
     const { status, user } = get();
@@ -90,7 +182,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       return inFlightCheck;
     }
 
-    set({ status: "loading" });
+    if (options?.force) {
+      authEpoch += 1;
+    }
+    const epochAtStart = authEpoch;
+    set({ status: "loading", isLoggingOut: false });
 
     let task: Promise<AuthUser | null> | null = null;
     task = (async () => {
@@ -100,6 +196,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           credentials: "include",
           cache: "no-store",
         });
+
+        if (epochAtStart !== authEpoch) {
+          return get().user;
+        }
 
         if (!response.ok) {
           const prevUser = get().user;
@@ -116,6 +216,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         }
 
         const data = (await response.json()) as { user?: AuthUser };
+        if (epochAtStart !== authEpoch) {
+          return get().user;
+        }
+
         if (data.user?.id) {
           const prevUserId = get().user?.id;
           if (prevUserId && prevUserId !== data.user.id) {
@@ -125,6 +229,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
             user: data.user,
             status: "authenticated",
             sessionExpired: false,
+            isLoggingOut: false,
           });
           return data.user;
         }
@@ -136,6 +241,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         }
         return null;
       } catch {
+        if (epochAtStart !== authEpoch) {
+          return get().user;
+        }
         const prevUser = get().user;
         if (prevUser) {
           set({ user: prevUser, status: "authenticated" });
@@ -177,12 +285,15 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         };
       }
 
+      authEpoch += 1;
       notifySessionReset();
       set({
         user: data.user,
         status: "authenticated",
         sessionExpired: false,
+        isLoggingOut: false,
       });
+      broadcastAuthSync({ type: "login", user: data.user });
       return { ok: true };
     } catch {
       return { ok: false, error: "networkError" };
@@ -218,19 +329,24 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         };
       }
 
+      authEpoch += 1;
       notifySessionReset();
       set({
         user: data.user,
         status: "authenticated",
         sessionExpired: false,
+        isLoggingOut: false,
       });
+      broadcastAuthSync({ type: "login", user: data.user });
       return { ok: true };
     } catch {
       return { ok: false, error: "networkError" };
     }
   },
 
-  logout: async () => {
+  logout: async (options) => {
+    authEpoch += 1;
+    set({ isLoggingOut: true });
     try {
       await runBeforeLogoutHooks();
       await fetch("/api/auth/logout", {
@@ -240,26 +356,62 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     } catch {
       // Even on network failure, clear client session state
     } finally {
+      authEpoch += 1;
       notifySessionReset();
       set({
         user: null,
         status: "unauthenticated",
         sessionExpired: false,
+        isLoggingOut: Boolean(options?.keepLoggingOut),
       });
+      broadcastAuthSync({ type: "logout" });
     }
+  },
+
+  clearLoggingOut: () => {
+    set({ isLoggingOut: false });
   },
 
   handleUnauthorized: () => {
     const wasAuthenticated = get().status === "authenticated" || get().user !== null;
+    authEpoch += 1;
     notifySessionReset();
     set({
       user: null,
       status: "unauthenticated",
       sessionExpired: wasAuthenticated,
+      isLoggingOut: false,
     });
+    broadcastAuthSync({ type: "logout" });
   },
 
   clearSessionExpired: () => {
     set({ sessionExpired: false });
   },
 }));
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  const channel = getAuthSyncChannel();
+  const handleChannelMessage = (event: MessageEvent<AuthSyncMessage>) => {
+    applyExternalAuthSync(event.data);
+  };
+  channel?.addEventListener("message", handleChannelMessage);
+
+  const handleStorageEvent = (event: StorageEvent) => {
+    if (event.key !== AUTH_SYNC_STORAGE_KEY || !event.newValue) return;
+    try {
+      const parsed = JSON.parse(event.newValue) as AuthSyncMessage;
+      applyExternalAuthSync(parsed);
+    } catch {
+      // Ignore malformed cross-tab payload
+    }
+  };
+  window.addEventListener("storage", handleStorageEvent);
+
+  import.meta.hot?.dispose(() => {
+    channel?.removeEventListener("message", handleChannelMessage);
+    channel?.close();
+    authSyncChannel = null;
+    window.removeEventListener("storage", handleStorageEvent);
+  });
+}

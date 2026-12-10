@@ -8,7 +8,31 @@ import { enforceRateLimit, getRateLimitPolicies } from "./rate-limit";
 
 const MAX_RESUME_PAYLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per resume document
 const DEFAULT_MAX_RESUMES_PER_USER = 100;
+const DEFAULT_MAX_USER_STORAGE_BYTES = 50 * 1024 * 1024; // 50 MB total per user
 const RESUME_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const ISO_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const KNOWN_RESUME_KEYS = new Set([
+  "id",
+  "title",
+  "templateId",
+  "basic",
+  "education",
+  "experience",
+  "projects",
+  "customData",
+  "skillContent",
+  "selfEvaluationContent",
+  "menuSections",
+  "globalSettings",
+  "styleSettings",
+  "certificates",
+  "activeSection",
+  "draggingProjectId",
+  "createdAt",
+  "updatedAt",
+]);
 
 function getMaxResumesPerUser(): number {
   const raw = process.env.MAX_RESUMES_PER_USER?.trim();
@@ -17,6 +41,82 @@ function getMaxResumesPerUser(): number {
   return Number.isInteger(parsed) && parsed > 0
     ? parsed
     : DEFAULT_MAX_RESUMES_PER_USER;
+}
+
+function getMaxUserStorageBytes(): number {
+  const raw = process.env.MAX_USER_RESUMES_STORAGE_BYTES?.trim();
+  if (!raw) return DEFAULT_MAX_USER_STORAGE_BYTES;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.floor(parsed)
+    : DEFAULT_MAX_USER_STORAGE_BYTES;
+}
+
+function normalizeIsoTimestamp(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (!ISO_TIMESTAMP_PATTERN.test(trimmed)) return fallback;
+  return Number.isNaN(Date.parse(trimmed)) ? fallback : trimmed;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidResumePayloadStructure(payload: Record<string, unknown>): boolean {
+  const keys = Object.keys(payload);
+  const hasKnownKey = keys.some(
+    (key) => key !== "id" && key !== "expectedUpdatedAt" && KNOWN_RESUME_KEYS.has(key)
+  );
+  if (!hasKnownKey) return false;
+
+  if (payload.title !== undefined && (typeof payload.title !== "string" || payload.title.length > 500)) {
+    return false;
+  }
+  if (
+    payload.templateId !== undefined &&
+    payload.templateId !== null &&
+    (typeof payload.templateId !== "string" || payload.templateId.length > 128)
+  ) {
+    return false;
+  }
+  if (payload.basic !== undefined && !isPlainObject(payload.basic)) return false;
+  if (payload.globalSettings !== undefined && !isPlainObject(payload.globalSettings)) return false;
+  if (payload.styleSettings !== undefined && !isPlainObject(payload.styleSettings)) return false;
+  if (payload.customData !== undefined && !isPlainObject(payload.customData)) return false;
+  if (payload.education !== undefined && !Array.isArray(payload.education)) return false;
+  if (payload.experience !== undefined && !Array.isArray(payload.experience)) return false;
+  if (payload.projects !== undefined && !Array.isArray(payload.projects)) return false;
+  if (payload.menuSections !== undefined && !Array.isArray(payload.menuSections)) return false;
+  if (payload.certificates !== undefined && !Array.isArray(payload.certificates)) return false;
+  if (payload.skillContent !== undefined && typeof payload.skillContent !== "string") return false;
+  if (
+    payload.selfEvaluationContent !== undefined &&
+    typeof payload.selfEvaluationContent !== "string"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getUserStorageBytes(userId: string, excludeResumeId?: string): number {
+  const db = getDb();
+  const row = (excludeResumeId
+    ? db
+        .prepare(
+          `SELECT COALESCE(SUM(LENGTH(CAST(data_json AS BLOB))), 0) as total
+           FROM resumes
+           WHERE user_id = ? AND id != ?`
+        )
+        .get(userId, excludeResumeId)
+    : db
+        .prepare(
+          `SELECT COALESCE(SUM(LENGTH(CAST(data_json AS BLOB))), 0) as total
+           FROM resumes
+           WHERE user_id = ?`
+        )
+        .get(userId)) as { total?: number } | undefined;
+  return Number(row?.total ?? 0);
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -155,21 +255,27 @@ export async function handleCreateResume(request: Request): Promise<Response> {
   const parsed = await parseResumeBody(request);
   if (!parsed.ok) return parsed.response;
 
-  const payload = parsed.data;
+  const { expectedUpdatedAt: _ignoredExpected, ...payload } = parsed.data;
+  if (!isValidResumePayloadStructure(payload)) {
+    return jsonNoStore({ error: "invalidResumeData" }, 400);
+  }
+
   const now = new Date().toISOString();
-  const id = isValidResumeId(payload.id) ? payload.id : randomUUID();
+  let id = isValidResumeId(payload.id) ? payload.id : randomUUID();
   const db = getDb();
 
-  // Check if this ID is already owned by someone (prevent cross-user overwrite)
+  // Check if this ID already exists. Never reveal cross-user ownership (403 probe):
+  // silently allocate a fresh UUID if another user already holds this ID.
   const existing = db
     .prepare("SELECT user_id FROM resumes WHERE id = ?")
     .get(id) as { user_id: string } | undefined;
 
   if (existing) {
     if (existing.user_id !== auth.user.id) {
-      return jsonNoStore({ error: "forbidden" }, 403);
+      id = randomUUID();
+    } else {
+      return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
     }
-    return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
   }
 
   const countRow = db
@@ -185,10 +291,8 @@ export async function handleCreateResume(request: Request): Promise<Response> {
       : "未命名简历";
   const templateId =
     typeof payload.templateId === "string" ? payload.templateId : null;
-  const createdAt =
-    typeof payload.createdAt === "string" && payload.createdAt ? payload.createdAt : now;
-  const updatedAt =
-    typeof payload.updatedAt === "string" && payload.updatedAt ? payload.updatedAt : now;
+  const createdAt = normalizeIsoTimestamp(payload.createdAt, now);
+  const updatedAt = normalizeIsoTimestamp(payload.updatedAt, now);
 
   const resumeToStore: Record<string, unknown> = {
     ...payload,
@@ -202,6 +306,10 @@ export async function handleCreateResume(request: Request): Promise<Response> {
   }
 
   const dataJson = JSON.stringify(resumeToStore);
+  const incomingBytes = Buffer.byteLength(dataJson, "utf8");
+  if (getUserStorageBytes(auth.user.id) + incomingBytes > getMaxUserStorageBytes()) {
+    return jsonNoStore({ error: "storageQuotaExceeded" }, 413);
+  }
 
   try {
     db.prepare(
@@ -210,9 +318,23 @@ export async function handleCreateResume(request: Request): Promise<Response> {
     ).run(id, auth.user.id, title, templateId, dataJson, createdAt, updatedAt);
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
+      const winner = db
+        .prepare("SELECT user_id FROM resumes WHERE id = ?")
+        .get(id) as { user_id: string } | undefined;
+      if (winner && winner.user_id === auth.user.id) {
+        return jsonNoStore({ error: "resumeAlreadyExists" }, 409);
+      }
+      // Cross-user concurrent collision: retry once with fresh UUID
+      id = randomUUID();
+      resumeToStore.id = id;
+      const retryJson = JSON.stringify(resumeToStore);
+      db.prepare(
+        `INSERT INTO resumes (id, user_id, title, template_id, data_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, auth.user.id, title, templateId, retryJson, createdAt, updatedAt);
+    } else {
+      throw error;
     }
-    throw error;
   }
 
   return jsonNoStore({ resume: resumeToStore }, 201);
@@ -252,17 +374,34 @@ export async function handleUpdateResume(
   const parsed = await parseResumeBody(request);
   if (!parsed.ok) return parsed.response;
 
+  const { expectedUpdatedAt: rawExpectedUpdatedAt, ...payload } = parsed.data;
+  if (!isValidResumePayloadStructure(payload)) {
+    return jsonNoStore({ error: "invalidResumeData" }, 400);
+  }
+  const expectedUpdatedAt =
+    typeof rawExpectedUpdatedAt === "string" && rawExpectedUpdatedAt.trim()
+      ? rawExpectedUpdatedAt.trim()
+      : null;
+
   const db = getDb();
   const existing = db
-    .prepare("SELECT id, user_id, created_at FROM resumes WHERE id = ?")
-    .get(resumeId) as { id: string; user_id: string; created_at: string } | undefined;
+    .prepare("SELECT id, user_id, created_at, updated_at FROM resumes WHERE id = ?")
+    .get(resumeId) as
+    | { id: string; user_id: string; created_at: string; updated_at: string }
+    | undefined;
 
   if (existing && existing.user_id !== auth.user.id) {
     // Never reveal or allow modifying another user's resume
     return jsonNoStore({ error: "notFound" }, 404);
   }
 
-  const payload = parsed.data;
+  if (existing && expectedUpdatedAt && existing.updated_at !== expectedUpdatedAt) {
+    return jsonNoStore(
+      { error: "conflict", serverUpdatedAt: existing.updated_at },
+      409
+    );
+  }
+
   const now = new Date().toISOString();
   const title =
     typeof payload.title === "string" && payload.title.trim()
@@ -271,8 +410,7 @@ export async function handleUpdateResume(
   const templateId =
     typeof payload.templateId === "string" ? payload.templateId : null;
   const createdAt =
-    existing?.created_at ||
-    (typeof payload.createdAt === "string" && payload.createdAt ? payload.createdAt : now);
+    existing?.created_at || normalizeIsoTimestamp(payload.createdAt, now);
   const updatedAt = now;
 
   const resumeToStore: Record<string, unknown> = {
@@ -287,13 +425,48 @@ export async function handleUpdateResume(
   }
 
   const dataJson = JSON.stringify(resumeToStore);
+  const incomingBytes = Buffer.byteLength(dataJson, "utf8");
+  if (
+    getUserStorageBytes(auth.user.id, existing ? resumeId : undefined) + incomingBytes >
+    getMaxUserStorageBytes()
+  ) {
+    return jsonNoStore({ error: "storageQuotaExceeded" }, 413);
+  }
 
   if (existing) {
-    db.prepare(
-      `UPDATE resumes
-       SET title = ?, template_id = ?, data_json = ?, updated_at = ?
-       WHERE id = ? AND user_id = ?`
-    ).run(title, templateId, dataJson, updatedAt, resumeId, auth.user.id);
+    const updateResult = expectedUpdatedAt
+      ? db
+          .prepare(
+            `UPDATE resumes
+             SET title = ?, template_id = ?, data_json = ?, updated_at = ?
+             WHERE id = ? AND user_id = ? AND updated_at = ?`
+          )
+          .run(
+            title,
+            templateId,
+            dataJson,
+            updatedAt,
+            resumeId,
+            auth.user.id,
+            expectedUpdatedAt
+          )
+      : db
+          .prepare(
+            `UPDATE resumes
+             SET title = ?, template_id = ?, data_json = ?, updated_at = ?
+             WHERE id = ? AND user_id = ?`
+          )
+          .run(title, templateId, dataJson, updatedAt, resumeId, auth.user.id);
+
+    if (Number(updateResult.changes) === 0 && expectedUpdatedAt) {
+      const latest = db
+        .prepare("SELECT updated_at FROM resumes WHERE id = ? AND user_id = ?")
+        .get(resumeId, auth.user.id) as { updated_at: string } | undefined;
+      return jsonNoStore(
+        { error: "conflict", serverUpdatedAt: latest?.updated_at },
+        409
+      );
+    }
     return jsonNoStore({ resume: resumeToStore }, 200);
   }
 

@@ -30,7 +30,7 @@ export function Providers({
       {children}
       {/* Browser-only services must not create a server Suspense boundary:
           theme updates can reach it before its lazy chunk hydrates on slow links. */}
-      {mounted && forcedTheme !== "light" ? (
+      {mounted ? (
         <Suspense fallback={null}>
           <AppProviders />
         </Suspense>

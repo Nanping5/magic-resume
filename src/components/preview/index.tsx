@@ -108,7 +108,7 @@ const PreviewPanel = React.forwardRef<HTMLDivElement, PreviewPanelProps>(
       });
       observer.observe(container);
       return () => observer.disconnect();
-    }, [isMobile]);
+    }, [isMobile, activeResume?.id]);
 
     useEffect(() => {
       if (!isMobile) return;
@@ -128,6 +128,7 @@ const PreviewPanel = React.forwardRef<HTMLDivElement, PreviewPanelProps>(
 
     const { contentHeight, scaleFactor, pageCount, cannotFit } = useAutoOnePage({
       contentRef: resumeContentRef,
+      resumeId: activeResume?.id,
       pagePadding,
       enabled: autoOnePageEnabled,
     });

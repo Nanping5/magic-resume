@@ -270,6 +270,8 @@ test("cloud resume CRUD enforces strict per-user isolation", async () => {
   );
   assert.equal(putB.status, 404);
 
+  // Cross-user POST with User A's ID must NOT leak 403 existence or touch User A's record:
+  // server allocates a fresh UUID for User B instead.
   const postBCollision = await handleCreateResume(
     jsonRequest(
       "http://localhost:3000/api/resumes",
@@ -278,7 +280,9 @@ test("cloud resume CRUD enforces strict per-user isolation", async () => {
       { cookie: userB.cookie }
     )
   );
-  assert.equal(postBCollision.status, 403);
+  assert.equal(postBCollision.status, 201);
+  const postBBody = (await postBCollision.json()) as { resume: { id: string } };
+  assert.notEqual(postBBody.resume.id, "resume-a-1");
 
   const delB = handleDeleteResume(
     new Request("http://localhost:3000/api/resumes/resume-a-1", {

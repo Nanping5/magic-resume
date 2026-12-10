@@ -127,6 +127,7 @@ const PreviewDock = ({
 
   const handleCopyResume = useCallback(async () => {
     if (!activeResumeId || isCopying) return;
+    const previousResumeId = activeResumeId;
     setIsCopying(true);
     try {
       const newId = duplicateResume(activeResumeId);
@@ -135,8 +136,13 @@ const PreviewDock = ({
         return;
       }
       const targetPath = `/app/workbench/${newId}`;
+      const saved = await flushResumeCloudSave(newId);
+      if (!saved) {
+        setActiveResume(previousResumeId);
+        toast.error(t("copyResume.error"));
+        return;
+      }
       setActiveResume(newId);
-      await flushResumeCloudSave(newId);
       toast.success(t("copyResume.success"));
       await router.push({ to: "/app/workbench/$id", params: { id: newId } });
 
@@ -146,6 +152,7 @@ const PreviewDock = ({
         }
       });
     } catch {
+      setActiveResume(previousResumeId);
       toast.error(t("copyResume.error"));
     } finally {
       setIsCopying(false);

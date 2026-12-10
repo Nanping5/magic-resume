@@ -85,7 +85,7 @@ export function EditPanel() {
   const renderFields = () => {
     switch (activeSection) {
       case "basic":
-        return <BasicPanel />;
+        return <BasicPanel key={resumeId} />;
 
       case "projects":
         return (
@@ -137,7 +137,7 @@ export function EditPanel() {
             </React.Suspense>
           );
         } else {
-          return <BasicPanel />;
+          return <BasicPanel key={resumeId} />;
         }
     }
   };

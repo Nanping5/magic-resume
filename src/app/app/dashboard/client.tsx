@@ -293,9 +293,13 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   };
 
   const handleLogout = async () => {
-    await logout();
+    await logout({ keepLoggingOut: true });
     toast.success(authT("logoutSuccess"));
-    router.replace(`/${locale}`);
+    try {
+      await router.replace(`/${locale}`);
+    } finally {
+      useAuthStore.getState().clearLoggingOut();
+    }
   };
 
   return (

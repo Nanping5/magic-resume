@@ -37,6 +37,11 @@ import {
 
 export type CloudSyncStatus = "idle" | "saving" | "saved" | "error";
 
+export type LoadResumeResult =
+  | { status: "loaded"; resume: ResumeData }
+  | { status: "notFound" }
+  | { status: "error"; error: string };
+
 interface ResumeStore {
   resumes: Record<string, ResumeData>;
   activeResumeId: string | null;
@@ -50,7 +55,7 @@ interface ResumeStore {
   syncError: string | null;
 
   loadResumes: (userId: string, options?: { force?: boolean }) => Promise<void>;
-  loadResumeById: (resumeId: string) => Promise<ResumeData | null>;
+  loadResumeById: (resumeId: string) => Promise<LoadResumeResult>;
   retryCloudSync: () => Promise<void>;
   resetStore: () => void;
 
@@ -120,9 +125,13 @@ const CLOUD_SAVE_DEBOUNCE_MS = 450;
 const MAX_KEEPALIVE_BYTES = 60 * 1024;
 const pendingCloudTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const dirtyCloudResumes = new Map<string, ResumeData>();
+const failedCloudResumes = new Map<string, { resume: ResumeData; error: string }>();
+const pendingDeleteIds = new Set<string>();
+const failedCloudDeletes = new Map<string, { resume: ResumeData; error: string }>();
 const queuedCloudSnapshots = new Map<string, ResumeData | null>();
 const cloudWriteChains = new Map<string, Promise<boolean>>();
 const unsavedNewIds = new Set<string>();
+const serverUpdatedAtById = new Map<string, string>();
 const resumeWriteGenerations = new Map<string, number>();
 let storeEpoch = 0;
 
@@ -132,9 +141,13 @@ function clearAllCloudTimers() {
   }
   pendingCloudTimers.clear();
   dirtyCloudResumes.clear();
+  failedCloudResumes.clear();
+  pendingDeleteIds.clear();
+  failedCloudDeletes.clear();
   queuedCloudSnapshots.clear();
   cloudWriteChains.clear();
   unsavedNewIds.clear();
+  serverUpdatedAtById.clear();
   resumeWriteGenerations.clear();
 }
 
@@ -145,13 +158,66 @@ function clearCloudTimerFor(resumeId: string) {
     pendingCloudTimers.delete(resumeId);
   }
   dirtyCloudResumes.delete(resumeId);
+  failedCloudResumes.delete(resumeId);
   queuedCloudSnapshots.delete(resumeId);
   unsavedNewIds.delete(resumeId);
+}
+
+function getComputedSyncState(): {
+  syncStatus: CloudSyncStatus;
+  syncError: string | null;
+} {
+  if (pendingCloudTimers.size > 0 || cloudWriteChains.size > 0) {
+    return { syncStatus: "saving", syncError: null };
+  }
+  const failedSave = Array.from(failedCloudResumes.values()).at(-1);
+  if (failedSave) {
+    return { syncStatus: "error", syncError: failedSave.error };
+  }
+  const failedDelete = Array.from(failedCloudDeletes.values()).at(-1);
+  if (failedDelete) {
+    return { syncStatus: "error", syncError: failedDelete.error };
+  }
+  if (dirtyCloudResumes.size > 0) {
+    return { syncStatus: "saving", syncError: null };
+  }
+  return { syncStatus: "saved", syncError: null };
+}
+
+function recomputeSyncStatus() {
+  const next = getComputedSyncState();
+  const prev = useResumeStore.getState();
+  if (prev.syncStatus !== next.syncStatus || prev.syncError !== next.syncError) {
+    useResumeStore.setState(next);
+  }
+}
+
+export function hasUnsavedCloudChanges(): boolean {
+  return (
+    pendingCloudTimers.size > 0 ||
+    dirtyCloudResumes.size > 0 ||
+    cloudWriteChains.size > 0 ||
+    failedCloudResumes.size > 0 ||
+    failedCloudDeletes.size > 0
+  );
+}
+
+export function handleBeforeUnload(event: {
+  preventDefault: () => void;
+  returnValue?: unknown;
+}): boolean {
+  if (!hasUnsavedCloudChanges()) {
+    return false;
+  }
+  event.preventDefault();
+  event.returnValue = "";
+  return true;
 }
 
 function enqueueCloudWrite(
   resumeId: string,
   resume: ResumeData | null,
+  epochAtStart: number,
   task: () => Promise<boolean>
 ): Promise<boolean> {
   queuedCloudSnapshots.set(resumeId, resume);
@@ -165,16 +231,59 @@ function enqueueCloudWrite(
       if (queuedCloudSnapshots.get(resumeId) === resume) {
         queuedCloudSnapshots.delete(resumeId);
       }
+      if (epochAtStart === storeEpoch) {
+        recomputeSyncStatus();
+      }
     });
   cloudWriteChains.set(resumeId, current);
   return current;
+}
+
+function buildWriteBody(
+  resume: ResumeData,
+  asPost: boolean,
+  skipOptimisticLock?: boolean
+): string {
+  if (!asPost && !skipOptimisticLock) {
+    const expectedUpdatedAt = serverUpdatedAtById.get(resume.id);
+    if (expectedUpdatedAt) {
+      return JSON.stringify({ ...resume, expectedUpdatedAt });
+    }
+  }
+  return JSON.stringify(resume);
+}
+
+async function parseCloudErrorCode(response: Response): Promise<string> {
+  const body = (await response.json().catch(() => null)) as
+    | { error?: unknown }
+    | null;
+  const serverError =
+    typeof body?.error === "string" && body.error.trim() ? body.error.trim() : "";
+
+  if (response.status === 409 && serverError === "conflict") {
+    return "conflict";
+  }
+  if (response.status === 403 && serverError === "resumeLimitReached") {
+    return "resumeLimitReached";
+  }
+  if (response.status === 413 && serverError === "storageQuotaExceeded") {
+    return "storageQuotaExceeded";
+  }
+  if (response.status === 413) {
+    return "payloadTooLarge";
+  }
+  return serverError || `Cloud save failed (${response.status})`;
 }
 
 async function sendCloudResumeWrite(
   resume: ResumeData,
   epochAtStart: number,
   generationAtStart: number,
-  options?: { keepalive?: boolean; isNew?: boolean }
+  options?: {
+    keepalive?: boolean;
+    isNew?: boolean;
+    skipOptimisticLock?: boolean;
+  }
 ): Promise<boolean> {
   if (typeof window === "undefined") return true;
   const resumeId = resume.id;
@@ -187,16 +296,15 @@ async function sendCloudResumeWrite(
 
   useResumeStore.setState({ syncStatus: "saving", syncError: null });
 
-  const body = JSON.stringify(resume);
-  const useKeepalive =
-    Boolean(options?.keepalive) &&
-    new TextEncoder().encode(body).length <= MAX_KEEPALIVE_BYTES;
-
   let usePost = Boolean(options?.isNew || unsavedNewIds.has(resumeId));
 
   try {
-    const sendRequest = (asPost: boolean) =>
-      fetch(
+    const sendRequest = (asPost: boolean) => {
+      const body = buildWriteBody(resume, asPost, options?.skipOptimisticLock);
+      const useKeepalive =
+        Boolean(options?.keepalive) &&
+        new TextEncoder().encode(body).length <= MAX_KEEPALIVE_BYTES;
+      return fetch(
         asPost ? "/api/resumes" : `/api/resumes/${encodeURIComponent(resumeId)}`,
         {
           method: asPost ? "POST" : "PUT",
@@ -206,6 +314,7 @@ async function sendCloudResumeWrite(
           keepalive: useKeepalive,
         }
       );
+    };
 
     let response = await sendRequest(usePost);
 
@@ -231,43 +340,51 @@ async function sendCloudResumeWrite(
 
     if (response.status === 401) {
       dirtyCloudResumes.delete(resumeId);
+      failedCloudResumes.delete(resumeId);
       unsavedNewIds.delete(resumeId);
       useAuthStore.getState().handleUnauthorized();
       return false;
     }
 
     if (!response.ok) {
-      throw new Error(`Cloud save failed (${response.status})`);
+      const errorCode = await parseCloudErrorCode(response);
+      throw new Error(errorCode);
+    }
+
+    const savedPayload = (await response.json().catch(() => null)) as
+      | { resume?: { updatedAt?: string } }
+      | null;
+    const ackUpdatedAt = savedPayload?.resume?.updatedAt;
+    if (typeof ackUpdatedAt === "string" && ackUpdatedAt) {
+      serverUpdatedAtById.set(resumeId, ackUpdatedAt);
     }
 
     unsavedNewIds.delete(resumeId);
+    failedCloudResumes.delete(resumeId);
+    failedCloudDeletes.delete(resumeId);
     if (dirtyCloudResumes.get(resumeId) === resume) {
       dirtyCloudResumes.delete(resumeId);
     }
 
-    const hasOtherQueued = Array.from(cloudWriteChains.keys()).some(
-      (id) => id !== resumeId
-    );
-    if (
-      dirtyCloudResumes.size === 0 &&
-      pendingCloudTimers.size === 0 &&
-      !hasOtherQueued
-    ) {
-      useResumeStore.setState({ syncStatus: "saved", syncError: null });
-    }
     return true;
   } catch (error) {
     if (
       epochAtStart === storeEpoch &&
       (resumeWriteGenerations.get(resumeId) ?? 0) === generationAtStart
     ) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Cloud save failed";
       // Never overwrite a newer edit that arrived while this failed write was in flight
       if (!dirtyCloudResumes.has(resumeId)) {
         dirtyCloudResumes.set(resumeId, resume);
       }
+      failedCloudResumes.set(resumeId, {
+        resume: dirtyCloudResumes.get(resumeId) ?? resume,
+        error: errorMessage,
+      });
       useResumeStore.setState({
         syncStatus: "error",
-        syncError: error instanceof Error ? error.message : "Cloud save failed",
+        syncError: errorMessage,
       });
     }
     return false;
@@ -280,9 +397,87 @@ function persistResumeToCloud(
 ): Promise<boolean> {
   const epochAtStart = storeEpoch;
   const generationAtStart = resumeWriteGenerations.get(resume.id) ?? 0;
-  return enqueueCloudWrite(resume.id, resume, () =>
+  failedCloudResumes.delete(resume.id);
+  return enqueueCloudWrite(resume.id, resume, epochAtStart, () =>
     sendCloudResumeWrite(resume, epochAtStart, generationAtStart, options)
   );
+}
+
+function performCloudDelete(resume: ResumeData): Promise<boolean> {
+  const resumeId = resume.id;
+  const epochAtStart = storeEpoch;
+  resumeWriteGenerations.set(
+    resumeId,
+    (resumeWriteGenerations.get(resumeId) ?? 0) + 1
+  );
+  clearHistoryGroup(resumeId);
+  clearCloudTimerFor(resumeId);
+  failedCloudDeletes.delete(resumeId);
+  pendingDeleteIds.add(resumeId);
+
+  useResumeStore.setState((state) => {
+    const { [resumeId]: _, ...rest } = state.resumes;
+    const { [resumeId]: __, ...historyRest } = state.history;
+    const { [resumeId]: ___, ...futureRest } = state.future;
+    return {
+      resumes: rest,
+      activeResumeId:
+        state.activeResumeId === resumeId ? null : state.activeResumeId,
+      activeResume:
+        state.activeResumeId === resumeId ? null : state.activeResume,
+      history: historyRest,
+      future: futureRest,
+      syncStatus: "saving",
+      syncError: null,
+    };
+  });
+
+  return enqueueCloudWrite(resumeId, null, epochAtStart, async () => {
+    if (epochAtStart !== storeEpoch) return false;
+    try {
+      const response = await fetch(
+        `/api/resumes/${encodeURIComponent(resumeId)}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+        }
+      );
+
+      if (epochAtStart !== storeEpoch) return false;
+
+      if (response.status === 401) {
+        pendingDeleteIds.delete(resumeId);
+        useAuthStore.getState().handleUnauthorized();
+        return false;
+      }
+
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`Delete failed (${response.status})`);
+      }
+
+      pendingDeleteIds.delete(resumeId);
+      failedCloudDeletes.delete(resumeId);
+      serverUpdatedAtById.delete(resumeId);
+      return true;
+    } catch (error) {
+      console.error("Error deleting resume from cloud:", error);
+      if (epochAtStart === storeEpoch) {
+        const errorMessage =
+          error instanceof Error ? error.message : "Delete failed";
+        pendingDeleteIds.delete(resumeId);
+        failedCloudDeletes.set(resumeId, { resume, error: errorMessage });
+        useResumeStore.setState((state) => ({
+          resumes: {
+            ...state.resumes,
+            [resumeId]: resume,
+          },
+          syncStatus: "error",
+          syncError: errorMessage,
+        }));
+      }
+      return false;
+    }
+  });
 }
 
 function scheduleCloudSave(
@@ -294,6 +489,9 @@ function scheduleCloudSave(
   if (options?.isNew) {
     unsavedNewIds.add(resumeId);
   }
+  pendingDeleteIds.delete(resumeId);
+  failedCloudDeletes.delete(resumeId);
+  failedCloudResumes.delete(resumeId);
   dirtyCloudResumes.set(resumeId, resume);
 
   const existingTimer = pendingCloudTimers.get(resumeId);
@@ -320,20 +518,43 @@ function scheduleCloudSave(
 
 export const flushResumePersistence = (options?: { keepalive?: boolean }): boolean => {
   if (typeof window === "undefined") return true;
+  const wantKeepalive = options?.keepalive ?? true;
+
   for (const [resumeId, timer] of Array.from(pendingCloudTimers.entries())) {
     clearTimeout(timer);
     pendingCloudTimers.delete(resumeId);
-    const resume = dirtyCloudResumes.get(resumeId);
-    if (resume) {
-      void persistResumeToCloud(resume, { keepalive: options?.keepalive ?? true });
-    }
   }
+
   for (const [resumeId, resume] of Array.from(dirtyCloudResumes.entries())) {
-    if (queuedCloudSnapshots.get(resumeId) !== resume) {
-      void persistResumeToCloud(resume, { keepalive: options?.keepalive ?? true });
+    if (!wantKeepalive && queuedCloudSnapshots.get(resumeId) === resume) {
+      continue;
+    }
+    const isNew = unsavedNewIds.has(resumeId);
+    const hasInFlight = cloudWriteChains.has(resumeId);
+    const body = buildWriteBody(resume, isNew, wantKeepalive && hasInFlight);
+    const fitsKeepalive =
+      wantKeepalive &&
+      new TextEncoder().encode(body).length <= MAX_KEEPALIVE_BYTES;
+
+    if (fitsKeepalive) {
+      // During pagehide/visibilitychange, dispatch keepalive fetch directly without
+      // queuing behind an in-flight non-keepalive fetch that the browser is about to abort.
+      const epochAtStart = storeEpoch;
+      const generationAtStart = resumeWriteGenerations.get(resumeId) ?? 0;
+      void sendCloudResumeWrite(resume, epochAtStart, generationAtStart, {
+        keepalive: true,
+        isNew,
+        skipOptimisticLock: hasInFlight,
+      }).finally(() => {
+        if (epochAtStart === storeEpoch) {
+          recomputeSyncStatus();
+        }
+      });
+    } else if (queuedCloudSnapshots.get(resumeId) !== resume) {
+      void persistResumeToCloud(resume, { keepalive: false, isNew });
     }
   }
-  return dirtyCloudResumes.size === 0 && cloudWriteChains.size === 0;
+  return !hasUnsavedCloudChanges();
 };
 
 export async function flushResumePersistenceAsync(): Promise<void> {
@@ -385,10 +606,15 @@ if (typeof window !== "undefined") {
   const flushOnPageHide = () => {
     flushResumePersistence({ keepalive: true });
   };
+  const onBeforeUnload = (event: BeforeUnloadEvent) => {
+    handleBeforeUnload(event);
+  };
+  window.addEventListener("beforeunload", onBeforeUnload);
   window.addEventListener("pagehide", flushOnPageHide);
   document.addEventListener("visibilitychange", flushWhenHidden);
   import.meta.hot?.dispose(() => {
     flushResumePersistence({ keepalive: true });
+    window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("pagehide", flushOnPageHide);
     document.removeEventListener("visibilitychange", flushWhenHidden);
   });
@@ -442,7 +668,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
       const resumesMap: Record<string, ResumeData> = {};
       for (const item of list) {
         if (item?.id) {
-          resumesMap[item.id] = removeDefaultResumeLogos(item);
+          const normalized = removeDefaultResumeLogos(item);
+          resumesMap[item.id] = normalized;
+          if (!cloudWriteChains.has(item.id) && typeof normalized.updatedAt === "string" && normalized.updatedAt) {
+            serverUpdatedAtById.set(item.id, normalized.updatedAt);
+          }
         }
       }
 
@@ -461,10 +691,14 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
             mergedMap[id] = prev.resumes[id];
           }
         }
+        for (const id of Array.from(pendingDeleteIds.values())) {
+          delete mergedMap[id];
+        }
         const nextActiveId =
           prev.activeResumeId && mergedMap[prev.activeResumeId]
             ? prev.activeResumeId
             : null;
+        const computedSync = getComputedSyncState();
         return {
           resumes: mergedMap,
           activeResumeId: nextActiveId,
@@ -472,11 +706,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
           isLoading: false,
           isLoaded: true,
           loadedUserId: userId,
-          syncStatus:
-            dirtyCloudResumes.size > 0 || cloudWriteChains.size > 0
-              ? "saving"
-              : "saved",
-          syncError: null,
+          syncStatus: computedSync.syncStatus,
+          syncError: computedSync.syncError,
         };
       });
     } catch (error) {
@@ -493,8 +724,7 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
   loadResumeById: async (resumeId) => {
     const existing = get().resumes[resumeId];
     if (existing) {
-      get().setActiveResume(resumeId);
-      return existing;
+      return { status: "loaded", resume: existing };
     }
 
     const epochAtStart = storeEpoch;
@@ -505,45 +735,76 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
         cache: "no-store",
       });
 
-      if (epochAtStart !== storeEpoch) return null;
+      if (epochAtStart !== storeEpoch) {
+        return { status: "error", error: "stale" };
+      }
 
       if (response.status === 401) {
         useAuthStore.getState().handleUnauthorized();
-        return null;
+        return { status: "error", error: "unauthorized" };
+      }
+
+      if (response.status === 404) {
+        return { status: "notFound" };
       }
 
       if (!response.ok) {
-        return null;
+        return { status: "error", error: `Failed to load resume (${response.status})` };
       }
 
       const data = (await response.json()) as { resume?: ResumeData };
-      if (!data.resume?.id) return null;
+      if (!data.resume?.id) {
+        return { status: "notFound" };
+      }
 
       const normalized = removeDefaultResumeLogos(data.resume);
-      set((state) => ({
-        resumes: {
-          ...state.resumes,
-          [normalized.id]: normalized,
-        },
-        activeResumeId: normalized.id,
-        activeResume: normalized,
-      }));
-      return normalized;
-    } catch {
-      return null;
+      if (typeof normalized.updatedAt === "string" && normalized.updatedAt) {
+        serverUpdatedAtById.set(normalized.id, normalized.updatedAt);
+      }
+      set((state) => {
+        if (pendingDeleteIds.has(normalized.id)) {
+          return state;
+        }
+        return {
+          resumes: {
+            ...state.resumes,
+            [normalized.id]: dirtyCloudResumes.get(normalized.id) ?? normalized,
+          },
+        };
+      });
+      return { status: "loaded", resume: normalized };
+    } catch (error) {
+      return {
+        status: "error",
+        error: error instanceof Error ? error.message : "Failed to load resume",
+      };
     }
   },
 
   retryCloudSync: async () => {
-    const pendingEntries = Array.from(dirtyCloudResumes.values());
-    if (pendingEntries.length === 0) {
+    const pendingSaves = new Map<string, ResumeData>();
+    for (const [id, entry] of Array.from(failedCloudResumes.entries())) {
+      pendingSaves.set(id, dirtyCloudResumes.get(id) ?? entry.resume);
+    }
+    for (const [id, resume] of Array.from(dirtyCloudResumes.entries())) {
+      if (!pendingSaves.has(id)) {
+        pendingSaves.set(id, resume);
+      }
+    }
+    const pendingDeletes = Array.from(failedCloudDeletes.values());
+
+    if (pendingSaves.size === 0 && pendingDeletes.length === 0) {
       const active = get().activeResume;
       if (active) {
         await persistResumeToCloud(active);
       }
       return;
     }
-    await Promise.all(pendingEntries.map((resume) => persistResumeToCloud(resume)));
+
+    await Promise.all([
+      ...Array.from(pendingSaves.values()).map((resume) => persistResumeToCloud(resume)),
+      ...pendingDeletes.map((entry) => performCloudDelete(entry.resume)),
+    ]);
   },
 
   resetStore: () => {
@@ -785,62 +1046,7 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
   },
 
   deleteResume: (resume) => {
-    const resumeId = resume.id;
-    const epochAtStart = storeEpoch;
-    resumeWriteGenerations.set(
-      resumeId,
-      (resumeWriteGenerations.get(resumeId) ?? 0) + 1
-    );
-    clearHistoryGroup(resumeId);
-    clearCloudTimerFor(resumeId);
-
-    set((state) => {
-      const { [resumeId]: _, ...rest } = state.resumes;
-      const { [resumeId]: __, ...historyRest } = state.history;
-      const { [resumeId]: ___, ...futureRest } = state.future;
-      return {
-        resumes: rest,
-        activeResumeId: state.activeResumeId === resumeId ? null : state.activeResumeId,
-        activeResume: state.activeResumeId === resumeId ? null : state.activeResume,
-        history: historyRest,
-        future: futureRest,
-      };
-    });
-
-    void enqueueCloudWrite(resumeId, null, async () => {
-      if (epochAtStart !== storeEpoch) return false;
-      try {
-        const response = await fetch(`/api/resumes/${encodeURIComponent(resumeId)}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-
-        if (epochAtStart !== storeEpoch) return false;
-
-        if (response.status === 401) {
-          useAuthStore.getState().handleUnauthorized();
-          return false;
-        }
-
-        if (!response.ok && response.status !== 404) {
-          throw new Error(`Delete failed (${response.status})`);
-        }
-        return true;
-      } catch (error) {
-        console.error("Error deleting resume from cloud:", error);
-        if (epochAtStart === storeEpoch) {
-          set((state) => ({
-            resumes: {
-              ...state.resumes,
-              [resumeId]: resume,
-            },
-            syncStatus: "error",
-            syncError: error instanceof Error ? error.message : "Delete failed",
-          }));
-        }
-        return false;
-      }
-    });
+    void performCloudDelete(resume);
   },
 
   duplicateResume: (resumeId) => {
@@ -917,13 +1123,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const newEducation = currentResume.education.some(
-      (e) => e.id === education.id
-    )
-      ? currentResume.education.map((e) =>
-          e.id === education.id ? education : e
-        )
-      : [...currentResume.education, education];
+    if (!currentResume) return;
+    const list = currentResume.education ?? [];
+    const newEducation = list.some((e) => e.id === education.id)
+      ? list.map((e) => (e.id === education.id ? education : e))
+      : [...list, education];
 
     get().updateResume(activeResumeId, { education: newEducation });
   },
@@ -939,7 +1143,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const resume = get().resumes[activeResumeId];
-      const updatedEducation = resume.education.filter((e) => e.id !== id);
+      if (!resume) return;
+      const updatedEducation = (resume.education ?? []).filter((e) => e.id !== id);
       get().updateResume(activeResumeId, { education: updatedEducation });
     }
   },
@@ -949,13 +1154,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const newExperience = currentResume.experience.find(
-      (e) => e.id === experience.id
-    )
-      ? currentResume.experience.map((e) =>
-          e.id === experience.id ? experience : e
-        )
-      : [...currentResume.experience, experience];
+    if (!currentResume) return;
+    const list = currentResume.experience ?? [];
+    const newExperience = list.find((e) => e.id === experience.id)
+      ? list.map((e) => (e.id === experience.id ? experience : e))
+      : [...list, experience];
 
     get().updateResume(activeResumeId, { experience: newExperience });
   },
@@ -972,7 +1175,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const updatedExperience = currentResume.experience.filter(
+    if (!currentResume) return;
+    const updatedExperience = (currentResume.experience ?? []).filter(
       (e) => e.id !== id
     );
 
@@ -983,13 +1187,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId, resumes } = get();
     if (!activeResumeId) return;
     const currentResume = resumes[activeResumeId];
-    const newProjects = currentResume.projects.some(
-      (p) => p.id === project.id
-    )
-      ? currentResume.projects.map((p) =>
-          p.id === project.id ? project : p
-        )
-      : [...currentResume.projects, project];
+    if (!currentResume) return;
+    const list = currentResume.projects ?? [];
+    const newProjects = list.some((p) => p.id === project.id)
+      ? list.map((p) => (p.id === project.id ? project : p))
+      : [...list, project];
 
     get().updateResume(activeResumeId, { projects: newProjects });
   },
@@ -1006,7 +1208,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (!activeResumeId) return;
     const currentResume = get().resumes[activeResumeId];
-    const updatedProjects = currentResume.projects.filter(
+    if (!currentResume) return;
+    const updatedProjects = (currentResume.projects ?? []).filter(
       (p) => p.id !== id
     );
     get().updateResume(activeResumeId, { projects: updatedProjects });
@@ -1041,11 +1244,12 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId, resumes } = get();
     if (activeResumeId) {
       const currentResume = resumes[activeResumeId];
-      const basicInfoSection = currentResume.menuSections.find(
+      if (!currentResume) return;
+      const basicInfoSection = (currentResume.menuSections ?? []).find(
         (section) => section.id === "basic"
       );
       const reorderedSections = [
-        basicInfoSection,
+        ...(basicInfoSection ? [basicInfoSection] : []),
         ...newOrder.filter((section) => section.id !== "basic"),
       ].map((section, index) => ({
         ...section,
@@ -1061,7 +1265,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId, resumes } = get();
     if (activeResumeId) {
       const currentResume = resumes[activeResumeId];
-      const updatedSections = currentResume.menuSections.map((section) =>
+      if (!currentResume) return;
+      const updatedSections = (currentResume.menuSections ?? []).map((section) =>
         section.id === sectionId
           ? { ...section, enabled: !section.enabled }
           : section
@@ -1093,10 +1298,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = get().resumes[activeResumeId];
+    if (!currentResume) return;
     get().updateResume(activeResumeId, {
-      menuSections: [...currentResume.menuSections, section],
+      menuSections: [...(currentResume.menuSections ?? []), section],
       customData: {
-        ...currentResume.customData,
+        ...(currentResume.customData ?? {}),
         [section.id]: [createDefaultCustomItem()],
       },
       activeSection: section.id,
@@ -1107,8 +1313,9 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const currentResume = get().resumes[activeResumeId];
+      if (!currentResume) return;
       const updatedCustomData = {
-        ...currentResume.customData,
+        ...(currentResume.customData ?? {}),
         [sectionId]: items,
       };
       get().updateResume(activeResumeId, { customData: updatedCustomData });
@@ -1119,7 +1326,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const currentResume = get().resumes[activeResumeId];
-      const { [sectionId]: _, ...rest } = currentResume.customData;
+      if (!currentResume) return;
+      const { [sectionId]: _, ...rest } = currentResume.customData ?? {};
       get().updateResume(activeResumeId, { customData: rest });
     }
   },
@@ -1128,10 +1336,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const currentResume = get().resumes[activeResumeId];
+      if (!currentResume) return;
       const updatedCustomData = {
-        ...currentResume.customData,
+        ...(currentResume.customData ?? {}),
         [sectionId]: [
-          ...(currentResume.customData[sectionId] || []),
+          ...(currentResume.customData?.[sectionId] ?? []),
           createDefaultCustomItem(),
         ],
       };
@@ -1143,9 +1352,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const currentResume = get().resumes[activeResumeId];
+      if (!currentResume) return;
+      const existingItems = currentResume.customData?.[sectionId] ?? [];
       const updatedCustomData = {
-        ...currentResume.customData,
-        [sectionId]: currentResume.customData[sectionId].map((item) =>
+        ...(currentResume.customData ?? {}),
+        [sectionId]: existingItems.map((item) =>
           item.id === itemId ? { ...item, ...updates } : item
         ),
       };
@@ -1157,11 +1368,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId } = get();
     if (activeResumeId) {
       const currentResume = get().resumes[activeResumeId];
+      if (!currentResume) return;
+      const existingItems = currentResume.customData?.[sectionId] ?? [];
       const updatedCustomData = {
-        ...currentResume.customData,
-        [sectionId]: currentResume.customData[sectionId].filter(
-          (item) => item.id !== itemId
-        ),
+        ...(currentResume.customData ?? {}),
+        [sectionId]: existingItems.filter((item) => item.id !== itemId),
       };
       get().updateResume(activeResumeId, { customData: updatedCustomData });
     }
@@ -1172,13 +1383,11 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const newCertificates = currentResume.certificates.some(
-      (c) => c.id === certificate.id
-    )
-      ? currentResume.certificates.map((c) =>
-          c.id === certificate.id ? certificate : c
-        )
-      : [...currentResume.certificates, certificate];
+    if (!currentResume) return;
+    const list = currentResume.certificates ?? [];
+    const newCertificates = list.some((c) => c.id === certificate.id)
+      ? list.map((c) => (c.id === certificate.id ? certificate : c))
+      : [...list, certificate];
 
     get().updateResume(activeResumeId, { certificates: newCertificates });
   },
@@ -1188,7 +1397,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const newCertificates = currentResume.certificates.map((c) =>
+    if (!currentResume) return;
+    const newCertificates = (currentResume.certificates ?? []).map((c) =>
       c.id === id ? { ...c, ...updates } : c
     );
 
@@ -1207,7 +1417,8 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     if (!activeResumeId) return;
 
     const currentResume = resumes[activeResumeId];
-    const updatedCertificates = currentResume.certificates.filter(
+    if (!currentResume) return;
+    const updatedCertificates = (currentResume.certificates ?? []).filter(
       (c) => c.id !== id
     );
 
@@ -1242,20 +1453,23 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     const { activeResumeId, resumes } = get();
     if (!activeResumeId) return;
 
+    const currentResume = resumes[activeResumeId];
+    if (!currentResume) return;
+
     const template = DEFAULT_TEMPLATES.find((t) => t.id === templateId);
     if (!template) return;
 
     get().updateResume(activeResumeId, {
       templateId,
       globalSettings: {
-        ...resumes[activeResumeId].globalSettings,
+        ...currentResume.globalSettings,
         themeColor: template.colorScheme.primary,
         sectionSpacing: template.spacing.sectionGap,
         paragraphSpacing: template.spacing.itemGap,
         pagePadding: template.spacing.contentPadding,
       },
       basic: {
-        ...resumes[activeResumeId].basic,
+        ...currentResume.basic,
         layout: template.basic.layout,
       },
     });

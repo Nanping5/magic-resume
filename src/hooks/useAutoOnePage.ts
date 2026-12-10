@@ -10,6 +10,7 @@ import {
 
 interface UseAutoOnePageOptions {
   contentRef: RefObject<HTMLDivElement>;
+  resumeId?: string | null;
   content?: unknown;
   pagePadding: number;
   enabled: boolean;
@@ -34,6 +35,7 @@ function ensureInputActivityListener() {
 
 export function useAutoOnePage({
   contentRef,
+  resumeId,
   pagePadding,
   enabled,
 }: UseAutoOnePageOptions): ResumeLayout {
@@ -204,7 +206,7 @@ export function useAutoOnePage({
       if (settleTimerId !== undefined) window.clearTimeout(settleTimerId);
       measurement.remove();
     };
-  }, [contentRef]);
+  }, [contentRef, resumeId]);
 
   useLayoutEffect(() => {
     if (!didMountRef.current) {

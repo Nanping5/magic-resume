@@ -67,7 +67,21 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
   const redoLabel = t("richEditor.redo");
 
   const syncStatus = useResumeStore((state) => state.syncStatus);
+  const syncError = useResumeStore((state) => state.syncError);
   const retryCloudSync = useResumeStore((state) => state.retryCloudSync);
+
+  const knownSyncErrorCodes = new Set([
+    "conflict",
+    "resumeLimitReached",
+    "payloadTooLarge",
+    "storageQuotaExceeded",
+  ]);
+  const syncErrorMessage =
+    syncStatus === "error"
+      ? syncError && knownSyncErrorCodes.has(syncError)
+        ? t(`previewDock.cloudSync.errors.${syncError}`)
+        : syncError || t("previewDock.cloudSync.error")
+      : null;
 
   useEffect(() => {
     syncResumeContext(resumeId ?? null);
@@ -157,14 +171,14 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
                 syncStatus === "saving"
                   ? t("previewDock.cloudSync.saving")
                   : syncStatus === "error"
-                    ? t("previewDock.cloudSync.error")
+                    ? syncErrorMessage || t("previewDock.cloudSync.error")
                     : t("previewDock.cloudSync.saved")
               }
               title={
                 syncStatus === "saving"
                   ? t("previewDock.cloudSync.saving")
                   : syncStatus === "error"
-                    ? t("previewDock.cloudSync.error")
+                    ? syncErrorMessage || t("previewDock.cloudSync.error")
                     : t("previewDock.cloudSync.saved")
               }
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
@@ -282,7 +296,7 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={8} className="max-w-[260px]">
                   <span className="text-xs">
-                    {t("previewDock.cloudSync.bannerDescription")}
+                    {syncErrorMessage || t("previewDock.cloudSync.bannerDescription")}
                   </span>
                 </TooltipContent>
               </Tooltip>

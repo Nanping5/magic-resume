@@ -221,6 +221,15 @@
       "loadFailedTitle": "Could not load your cloud resumes",
       "loadFailedDescription": "Your resume list is temporarily unavailable. Existing cloud data will not be treated as empty or overwritten.",
       "retryLoad": "Reload",
+      "legacyMigration": {
+        "title": "{count} legacy local resume(s) found",
+        "description": "We detected resume data saved in local browser storage from an earlier version. Migrate them to your cloud account in one click.",
+        "migrateButton": "Migrate to Cloud",
+        "migratingButton": "Migrating...",
+        "dismissButton": "Dismiss",
+        "successToast": "Migrated {count} resume(s) to your cloud account",
+        "partialFailureToast": "Migrated {imported} resume(s), {failed} failed (local copies preserved)"
+      },
       "create": "Create Resume",
       "newResume": "New Resume",
       "newResumeDescription": "Create a new resume to get started.",
@@ -813,7 +822,13 @@
       "saving": "Syncing...",
       "error": "Sync failed, click to retry",
       "bannerTitle": "Cloud Storage Active",
-      "bannerDescription": "All resumes under your account are securely persisted in the cloud database and synced across devices."
+      "bannerDescription": "All resumes under your account are securely persisted in the cloud database and synced across devices.",
+      "errors": {
+        "conflict": "This resume was modified in another tab or device. Refresh to avoid overwriting newer changes.",
+        "resumeLimitReached": "Resume limit reached for your account. Delete an older resume before saving.",
+        "payloadTooLarge": "Resume size exceeds the 10 MB limit. Compress images or avatar and try again.",
+        "storageQuotaExceeded": "Your account cloud storage quota is full. Remove unused resumes or compress images."
+      }
     }
   },
   "auth": {
@@ -850,6 +865,8 @@
     "checkingSession": "Verifying your session...",
     "loadingResumes": "Loading your cloud resumes...",
     "resumeNotFound": "Resume not found or you do not have permission to access it.",
+    "resumeLoadFailed": "Failed to load this resume. Please check your connection and try again.",
+    "retryLoadResume": "Retry",
     "backToResumes": "Back to My Resumes",
     "errors": {
       "usernameRequired": "Please enter a username",

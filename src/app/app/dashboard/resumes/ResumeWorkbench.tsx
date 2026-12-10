@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations, useLocale } from "@/i18n/compat/client";
 import { useRouter } from "@/lib/navigation";
-import { AlertTriangle, Cloud, Loader2, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Cloud, HardDriveUpload, Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { useShallow } from "zustand/react/shallow";
 import { useResumeStore } from "@/store/useResumeStore";
+import {
+    clearLegacyLocalResumes,
+    dismissLegacyMigration,
+    isLegacyMigrationDismissed,
+    migrateLegacyResumesToCloud,
+    readLegacyLocalResumes,
+} from "@/store/legacyResumeMigration";
+import type { ResumeData } from "@/types/resume";
 import { useAIConfigStore } from "@/store/useAIConfigStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { DEFAULT_TEMPLATES } from "@/config";
@@ -92,10 +100,89 @@ export const ResumeWorkbench = () => {
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
+    const [legacyResumes, setLegacyResumes] = useState<ResumeData[]>([]);
+    const [isMigratingLegacy, setIsMigratingLegacy] = useState(false);
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
     const pdfFileInputRef = useRef<HTMLInputElement>(null);
     const imageFileInputRef = useRef<HTMLInputElement>(null);
     const importAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        if (!isLoaded || !userId) {
+            setLegacyResumes([]);
+            return;
+        }
+        if (isLegacyMigrationDismissed(userId)) {
+            setLegacyResumes([]);
+            return;
+        }
+        const existingIds = new Set(Object.keys(resumes));
+        const localCandidates = readLegacyLocalResumes().filter(
+            (item) => !existingIds.has(item.id)
+        );
+        setLegacyResumes(localCandidates);
+    }, [isLoaded, userId, resumes]);
+
+    const handleMigrateLegacyResumes = async () => {
+        if (!userId || isMigratingLegacy || legacyResumes.length === 0) return;
+        setIsMigratingLegacy(true);
+        try {
+            const existingIds = new Set(Object.keys(useResumeStore.getState().resumes));
+            const result = await migrateLegacyResumesToCloud({
+                resumes: legacyResumes,
+                existingCloudIds: existingIds,
+                uploadResume: async (resume) => {
+                    const response = await fetch("/api/resumes", {
+                        method: "POST",
+                        credentials: "include",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(resume),
+                    });
+                    if (!response.ok) {
+                        const err = (await response.json().catch(() => null)) as { error?: string } | null;
+                        return { ok: false, error: err?.error || `HTTP ${response.status}` };
+                    }
+                    const payload = (await response.json()) as { resume?: ResumeData };
+                    return { ok: true, resume: payload.resume ?? resume };
+                },
+                onClearLegacy: () => {
+                    clearLegacyLocalResumes();
+                    dismissLegacyMigration(userId);
+                },
+            });
+
+            if (result.imported.length > 0) {
+                await loadResumes(userId, { force: true });
+            }
+
+            if (result.failed.length === 0) {
+                setLegacyResumes([]);
+                toast.success(
+                    t("dashboard.resumes.legacyMigration.successToast", {
+                        count: result.imported.length,
+                    })
+                );
+            } else {
+                const failedIds = new Set(result.failed.map((f) => f.id));
+                setLegacyResumes((prev) => prev.filter((item) => failedIds.has(item.id)));
+                toast.error(
+                    t("dashboard.resumes.legacyMigration.partialFailureToast", {
+                        imported: result.imported.length,
+                        failed: result.failed.length,
+                    })
+                );
+            }
+        } finally {
+            setIsMigratingLegacy(false);
+        }
+    };
+
+    const handleDismissLegacyMigration = () => {
+        if (userId) {
+            dismissLegacyMigration(userId);
+        }
+        setLegacyResumes([]);
+    };
 
     useEffect(() => {
         return () => {
@@ -497,7 +584,7 @@ export const ResumeWorkbench = () => {
                 className="flex-1 space-y-5 sm:space-y-6 py-5 sm:py-8"
             >
                 <motion.div
-                    className="flex w-full items-center justify-center px-4 sm:px-6"
+                    className="flex w-full flex-col gap-3 items-center justify-center px-4 sm:px-6"
                     initial={{ y: 12, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
                     transition={{ duration: 0.25, delay: 0.08 }}
@@ -511,6 +598,47 @@ export const ResumeWorkbench = () => {
                             {t("previewDock.cloudSync.bannerDescription")}
                         </AlertDescription>
                     </Alert>
+                    {legacyResumes.length > 0 && (
+                        <Alert className="bg-amber-50/70 dark:bg-amber-950/25 border-amber-200/90 dark:border-amber-900/70">
+                            <HardDriveUpload className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                            <AlertTitle className="text-amber-950 dark:text-amber-200">
+                                {t("dashboard.resumes.legacyMigration.title", {
+                                    count: legacyResumes.length,
+                                })}
+                            </AlertTitle>
+                            <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-amber-800/90 dark:text-amber-300/90">
+                                <span>
+                                    {t("dashboard.resumes.legacyMigration.description", {
+                                        count: legacyResumes.length,
+                                    })}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-2">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={isMigratingLegacy}
+                                        onClick={() => void handleMigrateLegacyResumes()}
+                                    >
+                                        {isMigratingLegacy && (
+                                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                        )}
+                                        {isMigratingLegacy
+                                            ? t("dashboard.resumes.legacyMigration.migratingButton")
+                                            : t("dashboard.resumes.legacyMigration.migrateButton")}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={isMigratingLegacy}
+                                        onClick={handleDismissLegacyMigration}
+                                    >
+                                        {t("dashboard.resumes.legacyMigration.dismissButton")}
+                                    </Button>
+                                </div>
+                            </AlertDescription>
+                        </Alert>
+                    )}
                 </motion.div>
 
                 <motion.div
