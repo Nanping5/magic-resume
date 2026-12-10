@@ -13,7 +13,7 @@ import {
 } from "../../config/ai-models";
 import { ResumeImportError } from "../resume-import-schema";
 import { getOfficialAIQuotaStatus } from "./ai-quota";
-import { isMinerUEnabled } from "./mineru";
+import { loadMinerUConfig } from "./mineru";
 
 export const OFFICIAL_DEFAULT_MODEL_SLOT = "official:default";
 export const OFFICIAL_TEXT_MODEL_SLOT = "official:text";
@@ -67,6 +67,7 @@ export interface OfficialAIPublicStatus {
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
   mineruEnabled?: boolean;
+  mineruAllowByok?: boolean;
   quota?: {
     userUsed: number;
     userLimit: number;
@@ -148,6 +149,12 @@ function normalizePdfMode(
   return inferPdfModeForProtocol(protocol, true);
 }
 
+function readConfigString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function loadOfficialAIConfig(): OfficialAIConfig {
   const fileConfig = readConfigFile();
 
@@ -155,11 +162,10 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
   const enabledEnv = parseBoolEnv(process.env.OFFICIAL_AI_ENABLED);
   const rawEnabled = enabledEnv ?? fileConfig.enabled === true;
 
-  const rawProvider = (
+  const rawProvider =
     readNonEmptyEnv("OFFICIAL_AI_UPSTREAM_PROVIDER") ??
-    fileConfig.upstreamProvider ??
-    "openai"
-  ).trim();
+    readConfigString(fileConfig.upstreamProvider) ??
+    "openai";
   const upstreamProvider: UserAIProvider = AI_PROVIDERS.includes(
     rawProvider as UserAIProvider
   )
@@ -167,70 +173,59 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
     : "openai";
 
   const preset = AI_PROVIDER_DEFINITIONS[upstreamProvider];
-  const rawProtocol = (
+  const rawProtocol =
     readNonEmptyEnv("OFFICIAL_AI_PROTOCOL") ??
-    fileConfig.protocol ??
-    preset.protocol
-  ).trim();
+    readConfigString(fileConfig.protocol) ??
+    preset.protocol;
   const protocol: AIProtocol = preset.protocols.includes(rawProtocol as AIProtocol)
     ? (rawProtocol as AIProtocol)
     : preset.protocol;
 
   const baseUrl = (
     readNonEmptyEnv("OFFICIAL_AI_BASE_URL") ??
-    fileConfig.baseUrl ??
+    readConfigString(fileConfig.baseUrl) ??
     preset.baseUrl
-  )
-    .trim()
-    .replace(/\/+$/, "");
+  ).replace(/\/+$/, "");
 
-  const apiKey = (
+  const apiKey =
     readNonEmptyEnv("OFFICIAL_AI_API_KEY") ??
-    fileConfig.apiKey ??
-    ""
-  ).trim();
+    readConfigString(fileConfig.apiKey) ??
+    "";
 
-  const textModel = (
+  const textModel =
     readNonEmptyEnv("OFFICIAL_AI_TEXT_MODEL") ??
-    fileConfig.textModel ??
-    ""
-  ).trim();
+    readConfigString(fileConfig.textModel) ??
+    "";
 
-  const pdfModel = (
+  const pdfModel =
     readNonEmptyEnv("OFFICIAL_AI_PDF_MODEL") ??
-    fileConfig.pdfModel ??
-    ""
-  ).trim();
+    readConfigString(fileConfig.pdfModel) ??
+    "";
 
-  const displayName = (
+  const displayName =
     readNonEmptyEnv("OFFICIAL_AI_DISPLAY_NAME") ??
-    fileConfig.displayName ??
-    "Nam简历 官方免费 AI"
-  ).trim();
+    readConfigString(fileConfig.displayName) ??
+    "Nam简历 官方免费 AI";
 
-  const description = (
+  const description =
     readNonEmptyEnv("OFFICIAL_AI_DESCRIPTION") ??
-    fileConfig.description ??
-    "开箱即用，无需配置 API Key，由服务端统一托管提供免费 AI 服务。"
-  ).trim();
+    readConfigString(fileConfig.description) ??
+    "开箱即用，无需配置 API Key，由服务端统一托管提供免费 AI 服务。";
 
-  const textModelName = (
+  const textModelName =
     readNonEmptyEnv("OFFICIAL_AI_TEXT_MODEL_NAME") ??
-    fileConfig.textModelName ??
-    "官方免费模型"
-  ).trim();
+    readConfigString(fileConfig.textModelName) ??
+    "官方免费模型";
 
-  const pdfModelName = (
+  const pdfModelName =
     readNonEmptyEnv("OFFICIAL_AI_PDF_MODEL_NAME") ??
-    fileConfig.pdfModelName ??
-    "官方免费多模态模型"
-  ).trim();
+    readConfigString(fileConfig.pdfModelName) ??
+    "官方免费多模态模型";
 
-  const rawPdfMode = (
+  const rawPdfMode =
     readNonEmptyEnv("OFFICIAL_AI_PDF_MODE") ??
-    fileConfig.pdfMode ??
-    ""
-  ).trim();
+    readConfigString(fileConfig.pdfMode) ??
+    "";
 
   const hasPdfModel = Boolean(pdfModel);
   const pdfMode = normalizePdfMode(rawPdfMode || undefined, protocol, hasPdfModel);
@@ -270,7 +265,9 @@ export function loadOfficialAIConfig(): OfficialAIConfig {
  */
 export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
   const config = loadOfficialAIConfig();
-  const mineruEnabled = isMinerUEnabled();
+  const mineruConfig = loadMinerUConfig();
+  const mineruEnabled = mineruConfig.enabled;
+  const mineruAllowByok = mineruConfig.enabled && mineruConfig.allowByok === true;
   if (!config.enabled) {
     return {
       enabled: false,
@@ -280,6 +277,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
       defaultTextModelId: null,
       defaultPdfModelId: null,
       mineruEnabled,
+      mineruAllowByok,
     };
   }
 
@@ -306,6 +304,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
       defaultTextModelId: id,
       defaultPdfModelId: supportsPdf ? id : null,
       mineruEnabled,
+      mineruAllowByok,
     };
   }
 
@@ -342,6 +341,7 @@ export function getPublicOfficialAIStatus(): OfficialAIPublicStatus {
     defaultTextModelId: OFFICIAL_TEXT_MODEL_SLOT,
     defaultPdfModelId,
     mineruEnabled,
+    mineruAllowByok,
   };
 }
 

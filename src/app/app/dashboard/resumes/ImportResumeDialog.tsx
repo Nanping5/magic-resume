@@ -32,6 +32,7 @@ interface ImportResumeDialogProps {
   onConfigure: () => void;
   open: boolean;
   isImporting: boolean;
+  onCancelImport?: () => void;
   onOpenChange: (open: boolean) => void;
   jsonFileInputRef: React.RefObject<HTMLInputElement>;
   pdfFileInputRef: React.RefObject<HTMLInputElement>;
@@ -80,6 +81,7 @@ export const ImportResumeDialog = ({
   onConfigure,
   open,
   isImporting,
+  onCancelImport,
   onOpenChange,
   jsonFileInputRef,
   pdfFileInputRef,
@@ -430,9 +432,20 @@ export const ImportResumeDialog = ({
             </div>
 
             {isImporting && (
-              <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                <span>{t("dashboard.resumes.importDialog.importing")}</span>
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                  <span>{t("dashboard.resumes.importDialog.importing")}</span>
+                </div>
+                {onCancelImport && (
+                  <button
+                    type="button"
+                    onClick={onCancelImport}
+                    className="rounded-md border border-border/80 px-2.5 py-1 text-xs font-medium text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground"
+                  >
+                    {t("common.cancel")}
+                  </button>
+                )}
               </div>
             )}
           </div>

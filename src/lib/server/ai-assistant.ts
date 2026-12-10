@@ -297,10 +297,8 @@ export async function handleAIAssistantRequest(
         : null;
     let usageSettled = false;
 
-    const abort = new AbortController();
     const signal = combineAbortSignals([
       request.signal,
-      abort.signal,
       AbortSignal.timeout(120_000),
     ]);
 

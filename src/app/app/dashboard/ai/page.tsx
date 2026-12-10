@@ -467,6 +467,9 @@ export default function AISettingsPage() {
     setCustomModelInput("");
 
     return () => {
+      customAddRevision.current += 1;
+      customAddController.current?.abort();
+      customAddController.current = null;
       modelFetchRevision.current += 1;
       modelFetchController.current?.abort();
       modelFetchController.current = null;
@@ -595,6 +598,7 @@ export default function AISettingsPage() {
     const addRevision = ++customAddRevision.current;
 
     if (typeof item !== "string" && item.pdfMode && item.capabilitySource) {
+      setAddingCustomModel(false);
       pdfMode = item.pdfMode;
       supportsPdf = pdfMode !== "none";
       capabilitySource = item.capabilitySource;

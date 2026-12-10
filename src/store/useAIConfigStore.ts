@@ -6,7 +6,6 @@ import {
 } from "zustand/middleware";
 import {
   canModelParsePdf,
-  createModelProfile,
   getModelPdfMode,
   getTaskModel,
   inferPdfModeForProtocol,
@@ -14,7 +13,6 @@ import {
   modelSupportsPdf,
   OFFICIAL_AI_PROVIDER,
   profileAuthMethod,
-  type AIAuthMethod,
   type AIModelProfile,
   type AIProtocol,
   type AISettingsData,
@@ -41,6 +39,7 @@ export interface OfficialAIPublicStatus {
   defaultTextModelId: string | null;
   defaultPdfModelId: string | null;
   mineruEnabled?: boolean;
+  mineruAllowByok?: boolean;
   quota?: {
     userUsed: number;
     userLimit: number;
@@ -75,7 +74,6 @@ interface AIConfigState extends AISettingsData {
   loadOfficialAI: (options?: { force?: boolean }) => Promise<void>;
   applyOfficialAIStatus: (status: OfficialAIPublicStatus) => void;
   saveModel: (profile: AIModelProfile) => void;
-  saveOrcaCredential: (apiKey: string, method: AIAuthMethod) => void;
   deleteModel: (id: string) => void;
   assignModel: (task: "text" | "pdf", id: string | null) => void;
   markNeedsReauth: (provider: AIModelProfile["provider"], generation: number) => void;
@@ -122,12 +120,10 @@ function normalizeModelProfile(
   let pdfMode: PdfSupportMode;
   const capabilitySource = profile.capabilitySource ?? previous?.capabilitySource;
 
-  if (profile.provider === "orcarouter") {
-    supportsPdf = profile.supportsPdf === true;
-    pdfMode = supportsPdf ? (profile.pdfMode && profile.pdfMode !== "none" ? profile.pdfMode : "image") : "none";
-  } else if (
+  if (
     capabilitySource === "provider-catalog" ||
-    capabilitySource === "public-catalog"
+    capabilitySource === "public-catalog" ||
+    capabilitySource === "heuristic"
   ) {
     pdfMode = profile.pdfMode ?? (profile.supportsPdf ? inferPdfModeForProtocol(profile.protocol, true) : "none");
     supportsPdf = pdfMode !== "none";
@@ -283,39 +279,6 @@ export const createAIConfigStore = (storage?: PersistStorage<AISettingsData>) =>
             };
           }),
 
-        saveOrcaCredential: (apiKey, authMethod) =>
-          set((state) => {
-            const profiles = state.models.filter(
-              (model) => model.provider === "orcarouter",
-            );
-            const key = apiKey.trim();
-            const changed = profiles.some(
-              (model) => model.apiKey.trim() !== key,
-            );
-            const generation =
-              Math.max(0, ...profiles.map((model) => model.generation ?? 0)) +
-              (changed ? 1 : 0);
-            const update = (model: AIModelProfile): AIModelProfile => ({
-              ...model,
-              apiKey: key,
-              authMethod,
-              generation,
-              needsReauth: changed ? false : model.needsReauth,
-            });
-            return {
-              models: profiles.length
-                ? state.models.map((model) =>
-                    model.provider === "orcarouter" ? update(model) : model,
-                  )
-                : [
-                    ...state.models,
-                    update(
-                      createModelProfile("orcarouter", "credential:orcarouter"),
-                    ),
-                  ],
-            };
-          }),
-
         deleteModel: (id) =>
           set((state) => {
             const target = state.models.find((model) => model.id === id);
@@ -412,11 +375,23 @@ export const useAIConfigStore = createAIConfigStore();
 export { getModelPdfMode };
 
 registerSessionResetListener(() => {
-  useAIConfigStore.setState((state) => ({
+  // Clear BYOK API keys and model assignments on logout / session expiry / account switch
+  // so another account signing in on the same shared browser cannot read prior credentials.
+  useAIConfigStore.setState({
+    models: [],
+    textModelId: null,
+    pdfModelId: null,
+    userExplicitTextUnassigned: false,
+    userExplicitPdfUnassigned: false,
     officialAILoaded: false,
     officialAILoading: false,
-    officialAI: state.officialAI.quota
-      ? { ...state.officialAI, quota: undefined }
-      : state.officialAI,
-  }));
+    officialAI: EMPTY_OFFICIAL_AI,
+  });
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("ai-config-storage");
+    }
+  } catch {
+    // Ignore storage errors in private/restricted browsers
+  }
 });

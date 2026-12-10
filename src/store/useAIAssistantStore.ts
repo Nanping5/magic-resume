@@ -215,12 +215,14 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
               : typeof payload?.error === "string"
                 ? payload.error
                 : null;
-        if (response.status === 401) {
+        // Only treat 401 as an app session expiry when the server returned app-level
+        // `unauthorized` (or no provider error code). Third-party BYOK provider 401s
+        // return `{ code: "authenticationFailed" }` and MUST NOT log the user out!
+        if (
+          response.status === 401 &&
+          (!explicitCode || explicitCode === "unauthorized")
+        ) {
           useAuthStore.getState().handleUnauthorized();
-          set({
-            isAnalyzing: false,
-            error: { code: explicitCode ?? "unauthorized", message },
-          });
           return false;
         }
         const code =

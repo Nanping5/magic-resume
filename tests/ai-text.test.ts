@@ -11,30 +11,8 @@ function payload(protocol: AIProtocol, text: string) {
   return { choices: [{ finish_reason: "stop", message: { content: text } }] };
 }
 
-test("OrcaRouter connection tests expose the upstream error with credentials redacted", async () => {
-  const connection = { ...createModelProfile("orcarouter", "test"), apiKey: "private-test-key", model: "fixture/chat" };
-  let calls = 0;
-  const response = await handleTextRequest(new Request("http://localhost/api/ai-test", {
-    method: "POST", body: JSON.stringify({ connection }),
-  }), "test", async () => {
-    calls++;
-    return Response.json({ error: {
-      code: "insufficient_user_quota", message: `Insufficient credits for ${connection.apiKey}`,
-    } }, { status: 402, headers: { "x-request-id": "fixture-request" } });
-  });
-  assert.equal(response.status, 402);
-  assert.equal(calls, 1);
-  const body = await response.json();
-  assert.deepEqual(body.upstream, {
-    status: 402, code: "insufficient_user_quota",
-    message: "Insufficient credits for [REDACTED]", requestId: "fixture-request",
-  });
-  assert.equal(body.error.message, "HTTP 402 · insufficient_user_quota · Insufficient credits for [REDACTED] · Request ID: fixture-request");
-  assert.equal(JSON.stringify(body).includes(connection.apiKey), false);
-});
-
-test("upstream error disclosure is limited to OrcaRouter connection tests", async () => {
-  for (const [provider, task] of [["openai", "test"], ["orcarouter", "grammar"]] as const) {
+test("upstream error details are never leaked to clients for provider requests", async () => {
+  for (const [provider, task] of [["openai", "test"], ["deepseek", "grammar"]] as const) {
     const connection = { ...createModelProfile(provider, "test"), apiKey: "private-key", model: "fixture/chat" };
     const response = await handleTextRequest(new Request("http://localhost/api", {
       method: "POST", body: JSON.stringify({ connection, content: "resume content" }),
@@ -61,8 +39,11 @@ for (const provider of AI_PROVIDERS) {
         }
         assert.equal(options?.redirect, "manual");
         const upstream = JSON.parse(String(options?.body));
-        if (provider === "deepseek" && task === "grammar") assert.deepEqual(upstream.thinking, { type: "disabled" });
-        else assert.equal(upstream.thinking, undefined);
+        if (provider === "deepseek" && (task === "grammar" || task === "test")) {
+          assert.deepEqual(upstream.thinking, { type: "disabled" });
+        } else {
+          assert.equal(upstream.thinking, undefined);
+        }
         return Response.json(payload(connection.protocol, task === "test" ? "OK" : '{"errors":[]}'));
       }) as typeof fetch);
       assert.equal(response.status, 200);
@@ -109,7 +90,7 @@ test("polish returns incremental plain text from the configured provider", async
   assert.equal(await response.text(), "Updated resume");
 });
 
-test("legacy DeepSeek requests disable thinking only for grammar", async () => {
+test("legacy DeepSeek requests disable thinking for grammar and connectivity tests", async () => {
   for (const task of ["grammar", "polish", "test"] as const) {
     const request = new Request("http://localhost/api", {
       method: "POST",
@@ -119,7 +100,7 @@ test("legacy DeepSeek requests disable thinking only for grammar", async () => {
       const body = JSON.parse(String(options?.body));
       assert.equal(String(url), "https://api.deepseek.com/v1/chat/completions");
       assert.equal(body.model, "deepseek-flash");
-      if (task === "grammar") assert.deepEqual(body.thinking, { type: "disabled" });
+      if (task === "grammar" || task === "test") assert.deepEqual(body.thinking, { type: "disabled" });
       else assert.equal(body.thinking, undefined);
       if (task === "polish") {
         assert.equal(body.stream, true);

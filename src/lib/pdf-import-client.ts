@@ -58,6 +58,26 @@ export function canSendNativePdfRequest(
   return buildNativePdfRequestBody(connection, pdfData, fileName, options) !== null;
 }
 
+/** Computes exact UTF-8 byte length without allocating a full multi-MB Uint8Array copy. */
+function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      // Surrogate pair (4 UTF-8 bytes)
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
 /**
  * Builds the serialized JSON body once if its UTF-8 byte length fits within
  * `MAX_PDF_REQUEST_BYTES`, avoiding double multi-MB JSON serialization.
@@ -76,9 +96,7 @@ export function buildNativePdfRequestBody(
     ...(options?.preferMineru ? { preferMineru: true } : {}),
     ...(options?.skipMineru ? { skipMineru: true } : {}),
   });
-  return new TextEncoder().encode(body).byteLength <= MAX_PDF_REQUEST_BYTES
-    ? body
-    : null;
+  return utf8ByteLength(body) <= MAX_PDF_REQUEST_BYTES ? body : null;
 }
 
 export async function requestNativePdfImport(
@@ -89,6 +107,9 @@ export async function requestNativePdfImport(
   options?: { preferMineru?: boolean; skipMineru?: boolean; prebuiltBody?: string }
 ) {
   if (options?.prebuiltBody !== undefined) {
+    if (utf8ByteLength(options.prebuiltBody) > MAX_PDF_REQUEST_BYTES) {
+      throw new ResumeImportError("requestTooLarge", 413);
+    }
     return postSerializedResumeImport(connection, options.prebuiltBody, signal);
   }
   return requestResumeImport(
@@ -110,7 +131,7 @@ export async function requestMarkdownImport(connection: PdfImportConnection, mar
 
 async function requestResumeImport(connection: PdfImportConnection, payload: object, signal?: AbortSignal) {
   const body = JSON.stringify({ ...connection, ...payload });
-  if (new Blob([body]).size > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge");
+  if (utf8ByteLength(body) > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge", 413);
   return postSerializedResumeImport(connection, body, signal);
 }
 

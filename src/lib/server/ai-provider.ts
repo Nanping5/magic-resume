@@ -6,10 +6,6 @@ import {
   type AIConnection,
   type AIProtocol,
 } from "../../config/ai-models";
-import {
-  orcaEnvironmentFromProcess,
-  resolveOrcaOrigins,
-} from "../../config/orcarouter";
 import { ResumeImportError } from "../resume-import-schema";
 import { resolveOfficialAIConnection } from "./official-ai";
 import {
@@ -32,7 +28,6 @@ const PROXY_ELIGIBLE_PROVIDERS = new Set<AIConnection["provider"]>([
   "openai",
   "gemini",
   "anthropic",
-  "orcarouter",
 ]);
 
 const BUILTIN_PROXY_HOSTS = new Set([
@@ -74,14 +69,28 @@ function isBuiltInProxyHost(url: string): boolean {
       .replace(/^\[|\]$/g, "")
       .replace(/\.+$/, "")
       .toLowerCase();
-    if (BUILTIN_PROXY_HOSTS.has(hostname)) return true;
-    const orcaHost = new URL(
-      resolveOrcaOrigins(orcaEnvironmentFromProcess()).apiBase
-    ).hostname.toLowerCase();
-    return hostname === orcaHost;
+    return BUILTIN_PROXY_HOSTS.has(hostname);
   } catch {
     return false;
   }
+}
+
+function isOfficialDeepSeekEndpoint(baseUrl: string): boolean {
+  try {
+    const hostname = new URL(baseUrl).hostname
+      .trim()
+      .replace(/\.+$/, "")
+      .toLowerCase();
+    return hostname === "api.deepseek.com";
+  } catch {
+    return false;
+  }
+}
+
+function usesMaxCompletionTokens(provider: AIConnection["provider"], model: string): boolean {
+  if (provider !== "openai") return false;
+  const bare = model.trim().toLowerCase().split("/").pop() ?? "";
+  return /^(?:o[134](?:-|$)|gpt-5(?:[-.]|$))/.test(bare);
 }
 
 async function getProxyTransport(
@@ -192,12 +201,9 @@ export function validateAIConnection(
   if (!protocol) throw new ResumeImportError("invalidProvider");
   const apiKey = textValue(body.apiKey).trim();
   const model = textValue(body.model).trim();
-  // OrcaRouter inference always follows its own origin (self-hosted
-  // deployments override it on the server, never per browser request).
-  const baseUrl =
-    provider === "orcarouter"
-      ? resolveOrcaOrigins(orcaEnvironmentFromProcess()).apiBase
-      : textValue(body.baseUrl ?? preset.baseUrl).trim().replace(/\/+$/, "");
+  const baseUrl = textValue(body.baseUrl ?? preset.baseUrl)
+    .trim()
+    .replace(/\/+$/, "");
   if (
     !apiKey ||
     !model ||
@@ -221,6 +227,7 @@ export interface AIGenerationInput {
   };
   json?: boolean;
   stream?: boolean;
+  includeUsage?: boolean;
   disableThinking?: boolean;
   maxTokens?: number;
 }
@@ -348,15 +355,23 @@ export function buildAIRequest(
       },
     };
   }
+  const tokenLimitField = usesMaxCompletionTokens(connection.provider, model)
+    ? { max_completion_tokens: maxTokens }
+    : { max_tokens: maxTokens };
+
   return {
     url: `${base}/chat/completions`,
     headers,
     body: {
       model,
-      max_tokens: maxTokens,
+      ...tokenLimitField,
       stream,
-      ...(stream ? { stream_options: { include_usage: true } } : {}),
-      ...(connection.provider === "deepseek" && input.disableThinking
+      ...(stream && input.includeUsage
+        ? { stream_options: { include_usage: true } }
+        : {}),
+      ...(connection.provider === "deepseek" &&
+      input.disableThinking &&
+      isOfficialDeepSeekEndpoint(connection.baseUrl)
         ? { thinking: { type: "disabled" } }
         : {}),
       messages: [
@@ -527,6 +542,10 @@ export async function fetchAI(
   }
   if (!response) throw new ResumeImportError("networkError", 502);
   if (!response.ok) {
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      throw new ResumeImportError("modelOrEndpointError", 502);
+    }
     const code = upstreamErrorCode(response.status);
     console.error("[ai-provider] Upstream request failed", {
       provider: connection.provider,
@@ -656,7 +675,11 @@ export function createTextStream(
   const notifyComplete = () => {
     if (completed) return;
     completed = true;
-    options?.onComplete?.();
+    try {
+      options?.onComplete?.();
+    } catch (error) {
+      console.error("[ai-provider] Stream onComplete hook failed:", error);
+    }
   };
   const iterator = textDeltas(body, protocol, options?.onRawEvent);
   const encoder = new TextEncoder();

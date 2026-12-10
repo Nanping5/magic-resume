@@ -117,8 +117,13 @@ export function migrateAISettings(value: unknown): AISettingsData {
   const old = record(value);
   if (Array.isArray(old.models)) {
     const models: AIModelProfile[] = [];
+    let prunedRetiredProvider = false;
     for (const item of old.models) {
       const entry = record(item);
+      if (entry.provider === "orcarouter") {
+        prunedRetiredProvider = true;
+        continue;
+      }
       if (
         !isProvider(entry.provider) ||
         !string(entry.id) ||
@@ -138,16 +143,10 @@ export function migrateAISettings(value: unknown): AISettingsData {
 
       let supportsPdf: boolean;
       let pdfMode: PdfSupportMode;
-      if (entry.provider === "orcarouter") {
-        supportsPdf = entry.supportsPdf === true;
-        pdfMode = supportsPdf
-          ? entryPdfMode && entryPdfMode !== "none"
-            ? entryPdfMode
-            : "image"
-          : "none";
-      } else if (
+      if (
         entryCapabilitySource === "provider-catalog" ||
-        entryCapabilitySource === "public-catalog"
+        entryCapabilitySource === "public-catalog" ||
+        entryCapabilitySource === "heuristic"
       ) {
         pdfMode =
           entryPdfMode ??
@@ -190,20 +189,23 @@ export function migrateAISettings(value: unknown): AISettingsData {
           : {}),
       });
     }
+    const resolvedTextId = isOfficialModelId(old.textModelId)
+      ? old.textModelId
+      : models.find((model) => model.id === old.textModelId)?.id ?? null;
+    const resolvedPdfId = isOfficialModelId(old.pdfModelId)
+      ? old.pdfModelId
+      : models.find(
+          (model) => model.id === old.pdfModelId && canModelParsePdf(model),
+        )?.id ?? null;
+
     return migrateDeepSeekFlash({
       models,
-      textModelId: isOfficialModelId(old.textModelId)
-        ? old.textModelId
-        : models.find((model) => model.id === old.textModelId)?.id ?? null,
-      pdfModelId: isOfficialModelId(old.pdfModelId)
-        ? old.pdfModelId
-        : models.find(
-            (model) => model.id === old.pdfModelId && canModelParsePdf(model),
-          )?.id ?? null,
-      ...(old.userExplicitTextUnassigned === true
+      textModelId: resolvedTextId,
+      pdfModelId: resolvedPdfId,
+      ...(!prunedRetiredProvider && old.userExplicitTextUnassigned === true
         ? { userExplicitTextUnassigned: true }
         : {}),
-      ...(old.userExplicitPdfUnassigned === true
+      ...(!prunedRetiredProvider && old.userExplicitPdfUnassigned === true
         ? { userExplicitPdfUnassigned: true }
         : {}),
     });

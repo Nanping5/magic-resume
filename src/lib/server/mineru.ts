@@ -35,6 +35,8 @@ export interface MinerUConfig {
   language: string;
   timeoutMs: number;
   pollIntervalMs: number;
+  /** Whether BYOK (non-official) requests may use shared server MinerU quota. Defaults to false. */
+  allowByok?: boolean;
 }
 
 export interface MinerUInputFile {
@@ -148,6 +150,7 @@ export function loadMinerUConfig(): MinerUConfig {
     50,
     5_000
   );
+  const allowByok = parseBoolEnv(process.env.MINERU_ALLOW_BYOK) === true;
 
   const valid =
     rawEnabled &&
@@ -170,6 +173,7 @@ export function loadMinerUConfig(): MinerUConfig {
     language,
     timeoutMs,
     pollIntervalMs,
+    allowByok,
   };
 }
 
@@ -177,10 +181,13 @@ export function isMinerUEnabled(): boolean {
   return loadMinerUConfig().enabled;
 }
 
-/** Strips query strings & credentials from URLs so presigned OSS signatures are never logged. */
+/** Strips query strings, credentials, and non-HTTP(S) payloads (e.g. data:) before logging. */
 export function sanitizeUrlForLog(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return "<redacted-url>";
+    }
     return `${url.origin}${url.pathname}`;
   } catch {
     return "<invalid-url>";
@@ -200,7 +207,7 @@ export function sanitizeExtractedMarkdown(raw: string): string {
     .replace(/^\uFEFF/, "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g, "")
     .replace(/\r\n/g, "\n")
-    .replace(/!\[\s*\]\([^)\n]+\)/g, "")
+    .replace(/!\[\s*\]\((?:[^()\n]|\([^()\n]*\))+\)/g, "")
     .replace(/\n{4,}/g, "\n\n\n")
     .trim();
 
@@ -587,11 +594,15 @@ export async function extractMarkdownWithMinerU(
       throw new MinerUError("timeout", "MinerU extraction polling timed out");
     }
 
+    const effectiveMaxPollMs = Math.max(
+      MAX_MINERU_POLL_INTERVAL_MS,
+      config.pollIntervalMs * 2
+    );
     const pollDelay =
       pollAttempt === 0
-        ? Math.min(config.pollIntervalMs, 600)
+        ? config.pollIntervalMs
         : Math.min(
-            MAX_MINERU_POLL_INTERVAL_MS,
+            effectiveMaxPollMs,
             Math.round(config.pollIntervalMs * Math.min(2.5, 1 + pollAttempt * 0.25))
           );
 

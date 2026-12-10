@@ -1,11 +1,12 @@
 import { AI_MODEL_CONFIGS, type AIModelType } from "../../config/ai";
-import { AI_PROVIDER_DEFINITIONS, OFFICIAL_AI_PROVIDER } from "../../config/ai-models";
+import { AI_PROVIDER_DEFINITIONS } from "../../config/ai-models";
 import { combineAbortSignals } from "../abort-signal";
 import { ResumeImportError, parseJsonPayload } from "../resume-import-schema";
 import {
   assertOfficialAIQuota,
   estimateInputTokens,
   extractInputTokenUsage,
+  extractRawTokenUsage,
   recordOfficialAIUsage,
   releaseOfficialAIQuotaReservation,
   type InputTokenUsage,
@@ -45,23 +46,25 @@ function connectionFromRequest(body: Record<string, unknown>) {
   });
 }
 
-function maybeExtractStreamUsage(
+function mergeStreamUsage(
   protocol: ReturnType<typeof validateAIConnection>["protocol"],
   eventPayload: unknown,
-  fallbackEstimate: number
-): InputTokenUsage | null {
-  const data = asRecord(eventPayload);
-  const candidate =
-    protocol === "responses"
-      ? asRecord(data.response ?? data)
-      : data;
-  if (
-    candidate.usage ||
-    candidate.usageMetadata
-  ) {
-    return extractInputTokenUsage(protocol, candidate, fallbackEstimate);
+  current: {
+    inputTokens?: number;
+    cachedInputTokens?: number;
+    totalInputTokens?: number;
+    outputTokens?: number;
   }
-  return null;
+) {
+  const raw = extractRawTokenUsage(protocol, eventPayload);
+  if (raw.totalInputTokens && raw.totalInputTokens > 0) {
+    current.inputTokens = raw.inputTokens ?? 0;
+    current.cachedInputTokens = raw.cachedInputTokens ?? 0;
+    current.totalInputTokens = raw.totalInputTokens;
+  }
+  if (raw.outputTokens && raw.outputTokens > 0) {
+    current.outputTokens = Math.max(current.outputTokens ?? 0, raw.outputTokens);
+  }
 }
 
 export async function handleTextRequest(
@@ -78,12 +81,6 @@ export async function handleTextRequest(
   try {
     const body = asRecord(await readLimitedJson(request, MAX_TEXT_REQUEST_BYTES));
     const isOfficial = isOfficialAIRequest(body.connection) || isOfficialAIRequest(body);
-    const requestedProvider =
-      typeof asRecord(body.connection).provider === "string"
-        ? asRecord(body.connection).provider
-        : typeof body.modelType === "string"
-          ? body.modelType
-          : "";
 
     let authUserId = options?.userId;
     if (isOfficial && !authUserId) {
@@ -131,8 +128,9 @@ export async function handleTextRequest(
       text,
       json: task === "grammar",
       stream: task === "polish",
-      disableThinking: task === "grammar",
-      maxTokens: task === "test" ? 64 : 4096,
+      includeUsage: isOfficial,
+      disableThinking: task === "grammar" || task === "test",
+      maxTokens: task === "test" ? 1024 : 4096,
     };
 
     const estimatedTokens = estimateInputTokens(generationInput);
@@ -155,53 +153,51 @@ export async function handleTextRequest(
       AbortSignal.timeout(120_000),
     ]);
 
-    // Never expose internal upstream error details when using the Official Free AI slot,
-    // even if its upstream happens to be OrcaRouter.
-    const includeUpstreamError =
-      task === "test" &&
-      connection.provider === "orcarouter" &&
-      requestedProvider !== OFFICIAL_AI_PROVIDER;
-
     const response = await fetchAI(
       connection,
       generationInput,
       signal,
       fetcher,
-      includeUpstreamError,
+      false,
       isOfficial ? { allowPrivate: true } : undefined
     );
 
     if (task === "polish") {
       if (!response.body) throw new ResumeImportError("emptyOutput", 502);
       usageSettled = true;
-      let observedUsage: InputTokenUsage | null = null;
+      const observedUsage: {
+        inputTokens?: number;
+        cachedInputTokens?: number;
+        totalInputTokens?: number;
+        outputTokens?: number;
+      } = {};
       return new Response(
         createTextStream(response.body, connection.protocol, abort, {
           onRawEvent: (eventPayload) => {
             if (!isOfficial) return;
-            const extracted = maybeExtractStreamUsage(
-              connection.protocol,
-              eventPayload,
-              estimatedTokens
-            );
-            if (extracted) {
-              observedUsage = extracted;
-            }
+            mergeStreamUsage(connection.protocol, eventPayload, observedUsage);
           },
           onComplete: () => {
             if (isOfficial && authUserId) {
-              recordOfficialAIUsage(
-                authUserId,
-                observedUsage ?? {
-                  inputTokens: estimatedTokens,
-                  cachedInputTokens: 0,
-                  totalInputTokens: estimatedTokens,
-                },
-                {
-                  dateUtc: quotaStatus?.dateUtc,
-                  reservedInputTokens: estimatedTokens,
-                }
-              );
+              const settledUsage: InputTokenUsage = {
+                inputTokens:
+                  observedUsage.totalInputTokens && observedUsage.totalInputTokens > 0
+                    ? (observedUsage.inputTokens ?? 0)
+                    : estimatedTokens,
+                cachedInputTokens:
+                  observedUsage.totalInputTokens && observedUsage.totalInputTokens > 0
+                    ? (observedUsage.cachedInputTokens ?? 0)
+                    : 0,
+                totalInputTokens:
+                  observedUsage.totalInputTokens && observedUsage.totalInputTokens > 0
+                    ? observedUsage.totalInputTokens
+                    : estimatedTokens,
+                outputTokens: observedUsage.outputTokens ?? 0,
+              };
+              recordOfficialAIUsage(authUserId, settledUsage, {
+                dateUtc: quotaStatus?.dateUtc,
+                reservedInputTokens: estimatedTokens,
+              });
             }
           },
         }),

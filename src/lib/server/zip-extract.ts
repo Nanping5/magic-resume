@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_DIR_SIGNATURE = 0x02014b50;
@@ -23,7 +23,9 @@ export class ZipExtractError extends Error {
 
 interface ZipCentralEntry {
   fileName: string;
+  generalPurposeFlag: number;
   compressionMethod: number;
+  crc32: number;
   compressedSize: number;
   uncompressedSize: number;
   localHeaderOffset: number;
@@ -41,15 +43,19 @@ function normalizeEntryName(rawName: string): string | null {
 
 function findEocdOffset(buf: Buffer): number {
   const minOffset = Math.max(0, buf.length - 22 - 65535);
+  let fallbackOffset = -1;
   for (let offset = buf.length - 22; offset >= minOffset; offset -= 1) {
     if (buf.readUInt32LE(offset) === EOCD_SIGNATURE) {
       const commentLen = buf.readUInt16LE(offset + 20);
-      if (offset + 22 + commentLen <= buf.length) {
+      if (offset + 22 + commentLen === buf.length) {
         return offset;
+      }
+      if (fallbackOffset < 0 && offset + 22 + commentLen < buf.length) {
+        fallbackOffset = offset;
       }
     }
   }
-  return -1;
+  return fallbackOffset;
 }
 
 function listZipEntries(buf: Buffer): ZipCentralEntry[] {
@@ -86,7 +92,9 @@ function listZipEntries(buf: Buffer): ZipCentralEntry[] {
       throw new ZipExtractError("invalid_zip", "Corrupt ZIP central directory entry");
     }
 
+    const generalPurposeFlag = buf.readUInt16LE(cursor + 8);
     const compressionMethod = buf.readUInt16LE(cursor + 10);
+    const entryCrc32 = buf.readUInt32LE(cursor + 16);
     const compressedSize = buf.readUInt32LE(cursor + 20);
     const uncompressedSize = buf.readUInt32LE(cursor + 24);
     const fileNameLen = buf.readUInt16LE(cursor + 28);
@@ -105,7 +113,9 @@ function listZipEntries(buf: Buffer): ZipCentralEntry[] {
     if (safeName) {
       entries.push({
         fileName: safeName,
+        generalPurposeFlag,
         compressionMethod,
+        crc32: entryCrc32,
         compressedSize,
         uncompressedSize,
         localHeaderOffset,
@@ -135,6 +145,14 @@ function readZipEntryBuffer(
     throw new ZipExtractError("invalid_zip", "Invalid ZIP local file header");
   }
 
+  const localFlag = buf.readUInt16LE(offset + 6);
+  if ((entry.generalPurposeFlag & 0x1) !== 0 || (localFlag & 0x1) !== 0) {
+    throw new ZipExtractError(
+      "unsupported_compression",
+      `Encrypted ZIP entry "${entry.fileName}" is not supported`
+    );
+  }
+
   const localNameLen = buf.readUInt16LE(offset + 26);
   const localExtraLen = buf.readUInt16LE(offset + 28);
   const dataStart = offset + 30 + localNameLen + localExtraLen;
@@ -145,18 +163,23 @@ function readZipEntryBuffer(
   }
 
   const payload = buf.subarray(dataStart, dataEnd);
+  let extracted: Buffer;
 
   if (entry.compressionMethod === 0) {
+    if (entry.compressedSize !== entry.uncompressedSize) {
+      throw new ZipExtractError(
+        "invalid_zip",
+        `Stored ZIP entry "${entry.fileName}" has mismatched compressed/uncompressed sizes`
+      );
+    }
     if (payload.length > maxOutputBytes) {
       throw new ZipExtractError(
         "entry_too_large",
         `Stored ZIP entry "${entry.fileName}" exceeds ${maxOutputBytes} bytes`
       );
     }
-    return Buffer.from(payload);
-  }
-
-  if (entry.compressionMethod === 8) {
+    extracted = Buffer.from(payload);
+  } else if (entry.compressionMethod === 8) {
     try {
       const inflated = inflateRawSync(payload, { maxOutputLength: maxOutputBytes });
       if (inflated.length > maxOutputBytes) {
@@ -165,7 +188,7 @@ function readZipEntryBuffer(
           `Inflated ZIP entry "${entry.fileName}" exceeds ${maxOutputBytes} bytes`
         );
       }
-      return inflated;
+      extracted = inflated;
     } catch (error) {
       if (error instanceof ZipExtractError) throw error;
       const errCode = (error as NodeJS.ErrnoException)?.code;
@@ -177,17 +200,27 @@ function readZipEntryBuffer(
       }
       throw new ZipExtractError("inflate_failed", "Failed to decompress ZIP entry");
     }
+  } else {
+    throw new ZipExtractError(
+      "unsupported_compression",
+      `Unsupported ZIP compression method ${entry.compressionMethod}`
+    );
   }
 
-  throw new ZipExtractError(
-    "unsupported_compression",
-    `Unsupported ZIP compression method ${entry.compressionMethod}`
-  );
+  const actualCrc = crc32(extracted) >>> 0;
+  if (actualCrc !== (entry.crc32 >>> 0)) {
+    throw new ZipExtractError(
+      "invalid_zip",
+      `CRC-32 mismatch for ZIP entry "${entry.fileName}"`
+    );
+  }
+
+  return extracted;
 }
 
 const PAGE_NUMBER_TEXT_RE =
   /^(?:(?:page|p\.?)\s*)?\d+(?:\s*(?:of|[/／\-|])\s*\d+)?$|^-\s*\d+\s*-$|^第\s*\d+\s*页(?:\s*[/／|]?\s*共\s*\d+\s*页?|\s*[/／|]\s*\d+)?$/i;
-const MAX_LAYOUT_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_LAYOUT_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_RECOVERED_DISCARDED_CHARS = 8_000;
 
 function normalizeExtractedLine(line: string): string {
@@ -243,6 +276,17 @@ function findCompanionLayoutEntry(
   );
 }
 
+function markdownAlreadyContainsLine(
+  markdownLineSet: Set<string>,
+  normalizedMarkdown: string,
+  line: string
+): boolean {
+  if (markdownLineSet.has(line)) return true;
+  // Only fall back to substring dedup for longer distinctive phrases (>= 12 chars)
+  // so short candidate names like "林敏" are not dropped because "林敏锐" appears in body text.
+  return line.length >= 12 && normalizedMarkdown.includes(line);
+}
+
 /**
  * MinerU's document parser frequently classifies a resume's top banner
  * (candidate name, job title, phone, email, links) as a page `header` inside
@@ -259,7 +303,8 @@ function recoverDiscardedBlocks(
   const layoutEntry = findCompanionLayoutEntry(entries, mdEntryName);
   if (!layoutEntry) return { headerLines: [], footerLines: [] };
 
-  const maxLayoutBytes = Math.min(Math.max(maxOutputBytes * 4, 2 * 1024 * 1024), MAX_LAYOUT_JSON_BYTES);
+  // Strictly bound layout.json inflation by caller's maxOutputBytes
+  const maxLayoutBytes = Math.min(maxOutputBytes * 2, MAX_LAYOUT_JSON_BYTES);
   if (layoutEntry.uncompressedSize > maxLayoutBytes) {
     return { headerLines: [], footerLines: [] };
   }
@@ -287,12 +332,18 @@ function recoverDiscardedBlocks(
     });
 
   const normalizedMarkdown = normalizeExtractedLine(markdown);
+  const markdownLineSet = new Set(
+    markdown
+      .split(/\r?\n/)
+      .map((l) => normalizeExtractedLine(l.replace(/^#+\s*/, "")))
+      .filter(Boolean)
+  );
   const seen = new Set<string>();
   const headerLines: string[] = [];
   const footerLines: string[] = [];
   let recoveredChars = 0;
 
-  for (const { page } of pages) {
+  outer: for (const { page } of pages) {
     if (!Array.isArray(page.discarded_blocks)) continue;
     for (const rawBlock of page.discarded_blocks) {
       const block = asRecord(rawBlock);
@@ -302,8 +353,12 @@ function recoverDiscardedBlocks(
 
       for (const line of extractBlockLines(block)) {
         if (PAGE_NUMBER_TEXT_RE.test(line)) continue;
-        if (seen.has(line) || normalizedMarkdown.includes(line)) continue;
-        if (recoveredChars + line.length > MAX_RECOVERED_DISCARDED_CHARS) break;
+        if (seen.has(line) || markdownAlreadyContainsLine(markdownLineSet, normalizedMarkdown, line)) {
+          continue;
+        }
+        if (recoveredChars + line.length > MAX_RECOVERED_DISCARDED_CHARS) {
+          break outer;
+        }
         seen.add(line);
         recoveredChars += line.length;
         if (blockType === "header") headerLines.push(line);

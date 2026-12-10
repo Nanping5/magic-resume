@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const DEFAULT_DB_FILENAME = "nam-resume.db";
-const LATEST_SCHEMA_VERSION = 2;
+const LATEST_SCHEMA_VERSION = 3;
 
 let cachedDb: DatabaseSync | null = null;
 let cachedDbPath: string | null = null;
@@ -95,6 +95,7 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean) {
       input_tokens INTEGER NOT NULL DEFAULT 0,
       cached_input_tokens INTEGER NOT NULL DEFAULT 0,
       total_input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
       request_count INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (user_id, date_utc)
@@ -102,6 +103,18 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean) {
 
     CREATE INDEX IF NOT EXISTS idx_ai_usage_daily_date
       ON ai_usage_daily(date_utc);
+
+    CREATE TABLE IF NOT EXISTS mineru_usage_daily (
+      user_id TEXT NOT NULL,
+      date_utc TEXT NOT NULL,
+      file_count INTEGER NOT NULL DEFAULT 0,
+      request_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, date_utc)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_mineru_usage_daily_date
+      ON mineru_usage_daily(date_utc);
   `);
 
   const currentVersion = getUserVersion(db);
@@ -109,6 +122,13 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean) {
     if (!tableHasColumn(db, "users", "token_version")) {
       db.exec(
         "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;"
+      );
+    }
+  }
+  if (currentVersion < 3) {
+    if (!tableHasColumn(db, "ai_usage_daily", "output_tokens")) {
+      db.exec(
+        "ALTER TABLE ai_usage_daily ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0;"
       );
     }
     db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION};`);

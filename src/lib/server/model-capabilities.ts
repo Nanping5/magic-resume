@@ -37,7 +37,7 @@ const DEFAULT_PUBLIC_CATALOG_URL = "https://openrouter.ai/api/v1/models";
 const CATALOG_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const CATALOG_FAILURE_BACKOFF_MS = 60 * 1000; // 60 seconds backoff on failure
 const CATALOG_FETCH_TIMEOUT_MS = 5_000;
-const MAX_CATALOG_BYTES = 2 * 1024 * 1024; // 2 MB cap
+const MAX_CATALOG_BYTES = 10 * 1024 * 1024; // 10 MB cap to accommodate growing public catalogs
 
 /**
  * Curated offline capability index of well-known public models (including explicit
@@ -214,6 +214,7 @@ async function readBoundedJson(response: Response): Promise<unknown> {
       if (done) break;
       total += value.byteLength;
       if (total > MAX_CATALOG_BYTES) {
+        console.warn("[model-capabilities] Public catalog exceeded size cap; falling back to curated/heuristic catalog.");
         await reader.cancel().catch(() => {});
         return null;
       }
@@ -263,6 +264,8 @@ async function loadPublicCatalog(
         fetcher,
       );
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        console.warn(`[model-capabilities] Public catalog HTTP ${response.status}; falling back to curated/heuristic catalog.`);
         catalogFailureUntil = Date.now() + CATALOG_FAILURE_BACKOFF_MS;
         return null;
       }

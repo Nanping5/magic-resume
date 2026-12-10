@@ -17,7 +17,7 @@ import {
   validateResume,
 } from "../src/lib/resume-import-schema";
 
-const image = "data:image/png;base64,aGVsbG8=";
+const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const sample = {
   title: "My resume",
   basic: { name: "张三", email: "a@example.com" },
@@ -123,7 +123,7 @@ test("Anthropic uses native auth and image source blocks", async () => {
       assert.deepEqual(body.messages[0].content[0].source, {
         type: "base64",
         media_type: "image/png",
-        data: "aGVsbG8=",
+        data: image.split(",")[1],
       });
       assert.equal(body.max_tokens, 8192);
       return Response.json({

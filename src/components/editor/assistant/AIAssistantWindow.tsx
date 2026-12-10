@@ -270,6 +270,12 @@ export function AIAssistantWindow() {
         return t("errors.globalQuotaExceeded");
       case "unauthorized":
         return t("errors.unauthorized");
+      case "authenticationFailed":
+        return t("errors.authenticationFailed");
+      case "modelAccessDenied":
+        return t("errors.modelAccessDenied");
+      case "requestTooLarge":
+        return t("errors.requestTooLarge");
       case "invalidEndpoint":
         return t("errors.invalidEndpoint");
       case "modelOrEndpointError":

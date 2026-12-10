@@ -80,6 +80,11 @@ export function getRateLimitPolicies() {
       limit: readPositiveIntEnv("RATE_LIMIT_SCHOOL_LOGOS_MAX", 60),
       windowMs: readPositiveIntEnv("RATE_LIMIT_SCHOOL_LOGOS_WINDOW_MS", 60 * 1000),
     },
+    mineru: {
+      name: "api:mineru",
+      limit: readPositiveIntEnv("RATE_LIMIT_MINERU_MAX", 6),
+      windowMs: readPositiveIntEnv("RATE_LIMIT_MINERU_WINDOW_MS", 60 * 1000),
+    },
   } satisfies Record<string, RateLimitPolicy>;
 }
 

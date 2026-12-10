@@ -14,9 +14,7 @@ ENV PUPPETEER_SKIP_DOWNLOAD=1 \
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com
 
 FROM deps AS builder
-ARG VITE_ORCA_APP_ID
 ARG VITE_SITE_URL
-ENV VITE_ORCA_APP_ID=$VITE_ORCA_APP_ID
 ENV VITE_SITE_URL=$VITE_SITE_URL
 ENV NODE_OPTIONS=--max-old-space-size=1280
 COPY . .

@@ -95,6 +95,19 @@ export const ResumeWorkbench = () => {
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
     const pdfFileInputRef = useRef<HTMLInputElement>(null);
     const imageFileInputRef = useRef<HTMLInputElement>(null);
+    const importAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        return () => {
+            importAbortRef.current?.abort();
+            importAbortRef.current = null;
+        };
+    }, []);
+
+    const handleCancelImport = () => {
+        importAbortRef.current?.abort();
+        importAbortRef.current = null;
+    };
 
     const handleCreateFromModal = (templateId: string | null) => {
         const isBlank = !templateId;
@@ -285,7 +298,7 @@ export const ResumeWorkbench = () => {
         return `data:${detectedMime};base64,${rawDataUrl.slice(commaIndex + 1)}`;
     };
 
-    const importResumeFromImages = async (files: File[]) => {
+    const importResumeFromImages = async (files: File[], signal: AbortSignal) => {
         if (!isPdfImportConfigured(pdfConnection) || !pdfConnection) {
             toast.error(t("dashboard.resumes.importDialog.configRequired"));
             router.push("/app/dashboard/ai");
@@ -296,17 +309,26 @@ export const ResumeWorkbench = () => {
             throw new ResumeImportError("tooManyImages", 400);
         }
 
-        const images = await Promise.all(files.map((file) => prepareImageForImport(file)));
+        // Process at most 2 images concurrently with early size stop to prevent mobile Safari canvas OOM.
+        const images: string[] = [];
         let totalSize = 0;
-        for (const dataUrl of images) {
-            totalSize += dataUrl.length;
-            if (totalSize > MAX_PDF_REQUEST_BYTES) {
-                throw new ResumeImportError("imageRequestTooLarge", 413);
+        const CONCURRENCY = 2;
+        for (let i = 0; i < files.length; i += CONCURRENCY) {
+            if (signal.aborted) throw new ResumeImportError("cancelled");
+            const batch = files.slice(i, i + CONCURRENCY);
+            const batchResults = await Promise.all(batch.map((file) => prepareImageForImport(file)));
+            for (const dataUrl of batchResults) {
+                totalSize += dataUrl.length;
+                if (totalSize > MAX_PDF_REQUEST_BYTES) {
+                    throw new ResumeImportError("imageRequestTooLarge", 413);
+                }
+                images.push(dataUrl);
             }
         }
 
+        if (signal.aborted) throw new ResumeImportError("cancelled");
         const connection = toAIConnection(pdfConnection);
-        const data = await requestImageImport(connection, images);
+        const data = await requestImageImport(connection, images, signal);
         if (!data.resume) throw new ResumeImportError("invalidOutput");
         const nameWithoutExt = files[0].name.replace(/\.[^.]+$/, "").trim();
         const parsed = validateResume(data.resume);
@@ -319,7 +341,7 @@ export const ResumeWorkbench = () => {
         setIsImportDialogOpen(false);
     };
 
-    const importResumeFromPdf = async (file: File) => {
+    const importResumeFromPdf = async (file: File, signal: AbortSignal) => {
         if (!isPdfImportConfigured(pdfConnection) || !pdfConnection) {
             toast.error(t("dashboard.resumes.importDialog.configRequired"));
             router.push("/app/dashboard/ai");
@@ -331,11 +353,15 @@ export const ResumeWorkbench = () => {
         if (!isPdfMagicBytes(headerBytes)) throw new ResumeImportError("invalidPdf");
 
         const pdfMode = getModelPdfMode(pdfConnection);
-        const mineruEnabled = Boolean(aiConfig.officialAI.mineruEnabled);
+        const mineruEnabled =
+            Boolean(aiConfig.officialAI.mineruEnabled) &&
+            (pdfConnection.provider === "official" ||
+                Boolean(aiConfig.officialAI.mineruAllowByok));
         const connection = toAIConnection(pdfConnection);
         let data;
         if (pdfMode === "native" || mineruEnabled) {
             const pdfData = await readPdfAsDataUrl(file);
+            if (signal.aborted) throw new ResumeImportError("cancelled");
             const prebuiltBody = buildNativePdfRequestBody(connection, pdfData, file.name, { preferMineru: mineruEnabled });
             if (prebuiltBody !== null) {
                 try {
@@ -343,24 +369,27 @@ export const ResumeWorkbench = () => {
                         connection,
                         pdfData,
                         file.name,
-                        undefined,
+                        signal,
                         { preferMineru: mineruEnabled, prebuiltBody }
                     );
                 } catch (error) {
                     if (error instanceof ResumeImportError && error.code === "mineruFallbackRequired") {
                         const images = await extractImagesFromPdf(file);
-                        data = await requestPdfImport(connection, images, false, undefined, { skipMineru: true });
+                        if (signal.aborted) throw new ResumeImportError("cancelled");
+                        data = await requestPdfImport(connection, images, false, signal, { skipMineru: true });
                     } else {
                         throw error;
                     }
                 }
             } else {
                 const images = await extractImagesFromPdf(file);
-                data = await requestPdfImport(connection, images);
+                if (signal.aborted) throw new ResumeImportError("cancelled");
+                data = await requestPdfImport(connection, images, false, signal);
             }
         } else {
             const images = await extractImagesFromPdf(file);
-            data = await requestPdfImport(connection, images);
+            if (signal.aborted) throw new ResumeImportError("cancelled");
+            data = await requestPdfImport(connection, images, false, signal);
         }
 
         if (!data.resume) throw new ResumeImportError("invalidOutput");
@@ -413,13 +442,21 @@ export const ResumeWorkbench = () => {
         event.target.value = "";
         if (!file || isImporting) return;
 
+        const controller = new AbortController();
+        importAbortRef.current = controller;
         try {
             setIsImporting(true);
-            await importResumeFromPdf(file);
+            await importResumeFromPdf(file, controller.signal);
         } catch (error) {
+            if (error instanceof ResumeImportError && error.code === "cancelled") {
+                return;
+            }
             console.error("Import PDF error:", error);
             toast.error(pdfImportErrorMessage(error, t, "invalidPdf"));
         } finally {
+            if (importAbortRef.current === controller) {
+                importAbortRef.current = null;
+            }
             setIsImporting(false);
         }
     };
@@ -431,13 +468,21 @@ export const ResumeWorkbench = () => {
         event.target.value = "";
         if (!files.length || isImporting) return;
 
+        const controller = new AbortController();
+        importAbortRef.current = controller;
         try {
             setIsImporting(true);
-            await importResumeFromImages(files);
+            await importResumeFromImages(files, controller.signal);
         } catch (error) {
+            if (error instanceof ResumeImportError && error.code === "cancelled") {
+                return;
+            }
             console.error("Import image resume error:", error);
             toast.error(pdfImportErrorMessage(error, t, "invalidImage"));
         } finally {
+            if (importAbortRef.current === controller) {
+                importAbortRef.current = null;
+            }
             setIsImporting(false);
         }
     };
@@ -610,6 +655,7 @@ export const ResumeWorkbench = () => {
                     onConfigure={() => router.push("/app/dashboard/ai")}
                     open={isImportDialogOpen}
                     isImporting={isImporting}
+                    onCancelImport={handleCancelImport}
                     onOpenChange={setIsImportDialogOpen}
                     jsonFileInputRef={jsonFileInputRef}
                     pdfFileInputRef={pdfFileInputRef}

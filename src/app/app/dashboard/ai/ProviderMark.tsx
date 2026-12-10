@@ -7,7 +7,6 @@ import qwenIcon from "@lobehub/icons-static-svg/icons/qwen-color.svg?url";
 import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AIProvider } from "@/config/ai-models";
-import OrcaRouterLogo from "@/components/ai/icon/IconOrcaRouter";
 
 interface Props {
   provider: AIProvider;
@@ -21,7 +20,7 @@ const PROVIDER_THEMES: Record<
   {
     icon?: string;
     monochrome?: boolean;
-    vector?: "orca" | "official";
+    vector?: "official";
   }
 > = {
   official: {
@@ -46,10 +45,6 @@ const PROVIDER_THEMES: Record<
   },
   anthropic: {
     icon: anthropicIcon,
-    monochrome: true,
-  },
-  orcarouter: {
-    vector: "orca",
     monochrome: true,
   },
 };
@@ -91,14 +86,6 @@ export function ProviderMark({
           className={cn(
             "text-primary",
             iconSizeClass,
-          )}
-        />
-      ) : theme.vector === "orca" ? (
-        <OrcaRouterLogo
-          size={{ xs: 12, sm: 14, md: 16, lg: 20 }[resolvedSize]}
-          className={cn(
-            "object-contain",
-            theme.monochrome && "text-foreground",
           )}
         />
       ) : (

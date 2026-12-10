@@ -26,11 +26,15 @@ import { validateImageDataUrlList } from "../image-import";
 import { validateMarkdownInput } from "../markdown-import";
 import {
   assertOfficialAIQuota,
+  checkOfficialAIQuotaAvailable,
   estimateInputTokens,
   extractInputTokenUsage,
   recordOfficialAIUsage,
+  releaseMinerUQuotaReservation,
   releaseOfficialAIQuotaReservation,
+  reserveMinerUQuota,
 } from "./ai-quota";
+import { consumeRateLimit, getRateLimitPolicies } from "./rate-limit";
 import {
   asRecord,
   buildAIRequest,
@@ -158,7 +162,35 @@ export function validateImportInput(value: unknown): ImportInput {
   if (body.images.length > MAX_PDF_IMPORT_PAGES) throw new ResumeImportError("tooManyPages");
   let size = 0;
   for (const image of body.images) {
-    if (typeof image !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new ResumeImportError("invalidImages");
+    if (typeof image !== "string") throw new ResumeImportError("invalidImages");
+    const match = DATA_URL_IMAGE_SPLIT.exec(image);
+    if (!match) throw new ResumeImportError("invalidImages");
+    // Verify image binary magic bytes to reject spoofed non-image payloads
+    const header = Buffer.from(match[2].slice(0, 24), "base64");
+    const mime = match[1];
+    const validMagic =
+      (mime === "png" &&
+        header.length >= 8 &&
+        header[0] === 0x89 &&
+        header[1] === 0x50 &&
+        header[2] === 0x4e &&
+        header[3] === 0x47) ||
+      (mime === "jpeg" &&
+        header.length >= 3 &&
+        header[0] === 0xff &&
+        header[1] === 0xd8 &&
+        header[2] === 0xff) ||
+      (mime === "webp" &&
+        header.length >= 12 &&
+        header[0] === 0x52 &&
+        header[1] === 0x49 &&
+        header[2] === 0x46 &&
+        header[3] === 0x46 &&
+        header[8] === 0x57 &&
+        header[9] === 0x45 &&
+        header[10] === 0x42 &&
+        header[11] === 0x50);
+    if (!validMagic) throw new ResumeImportError("invalidImages");
     size += image.length;
   }
   if (size > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge", 413);
@@ -346,67 +378,116 @@ export async function handleResumeImport(
 
     let mineruFallbackReason: string | undefined;
 
+    // Pre-check Official AI quota BEFORE touching shared MinerU quota so
+    // exhausted Official AI accounts can never burn MinerU credits.
+    if (isOfficial && authUserId) {
+      checkOfficialAIQuotaAvailable(authUserId, 1);
+    }
+
+    const canUseMinerU =
+      Boolean(mineruFiles) &&
+      mineruConfig.enabled &&
+      (isOfficial || mineruConfig.allowByok === true);
+
     // Primary path: MinerU document/image OCR -> fast text-only LLM structuring.
-    if (mineruFiles && mineruConfig.enabled) {
-      try {
-        const mineruResult = await extractMarkdownWithMinerU(mineruFiles, {
-          config: mineruConfig,
-          fetcher: options?.mineruFetcher ?? fetcher,
-          signal: request.signal,
-        });
+    if (canUseMinerU && mineruFiles) {
+      let mineruQuotaDate: string | null = null;
+      let mineruAllowed = true;
 
-        const textConnection = resolveTextStructuringConnection(isOfficial, input);
-        const structuredRaw = await runAIExtraction({
-          connection: textConnection,
-          genInput: markdownGenerationInput(mineruResult.markdown),
-          isOfficial,
-          authUserId,
-          requestSignal: request.signal,
-          fetcher,
-        });
-
-        const validated = validateResume(structuredRaw);
-        return Response.json({
-          ...validated,
-          meta: {
-            engine: "mineru" as const,
-            fallbackUsed: false,
-            mineruElapsedMs: mineruResult.elapsedMs,
-          },
-        });
-      } catch (error) {
-        // Propagate client cancellation, auth/quota/rate-limit errors from Stage 2 LLM directly.
-        if (request.signal.aborted) {
-          throw error;
+      if (authUserId) {
+        const rateCheck = consumeRateLimit(authUserId, getRateLimitPolicies().mineru);
+        if (!rateCheck.allowed) {
+          mineruAllowed = false;
+          mineruFallbackReason = "rate_limited";
+        } else {
+          const quotaCheck = reserveMinerUQuota(authUserId, mineruFiles.length);
+          if (!quotaCheck.allowed) {
+            mineruAllowed = false;
+            mineruFallbackReason = "quota_exceeded";
+          } else {
+            mineruQuotaDate = quotaCheck.dateUtc;
+          }
         }
-        if (
-          error instanceof ResumeImportError &&
-          ![
-            "emptyOutput",
-            "invalidOutput",
-          ].includes(error.code)
-        ) {
-          throw error;
+      }
+
+      if (mineruAllowed) {
+        let mineruResult: Awaited<ReturnType<typeof extractMarkdownWithMinerU>> | null = null;
+
+        // Stage 1: MinerU OCR extraction (failures fall back cleanly to legacy pipeline)
+        try {
+          mineruResult = await extractMarkdownWithMinerU(mineruFiles, {
+            config: mineruConfig,
+            fetcher: options?.mineruFetcher ?? fetcher,
+            signal: request.signal,
+          });
+        } catch (error) {
+          if (
+            authUserId &&
+            mineruQuotaDate &&
+            error instanceof MinerUError &&
+            ["disabled", "invalid_config", "auth_failed"].includes(error.reason)
+          ) {
+            releaseMinerUQuotaReservation(authUserId, mineruFiles.length, mineruQuotaDate);
+          }
+          if (request.signal.aborted) {
+            throw error;
+          }
+          mineruFallbackReason =
+            error instanceof MinerUError ? error.reason : "unexpected_error";
+          console.warn("[resume-import] MinerU failed; falling back to legacy pipeline", {
+            format: input.format,
+            reason: mineruFallbackReason,
+            ...(error instanceof MinerUError && error.details ? error.details : {}),
+          });
         }
 
-        mineruFallbackReason =
-          error instanceof MinerUError
-            ? error.reason
-            : error instanceof ResumeImportError
-              ? `llm_${error.code}`
-              : "unexpected_error";
+        // Stage 2: Fast text-only LLM structuring (separate catch so Stage 2 timeouts/network
+        // errors propagate directly instead of triggering a second heavy fallback call)
+        if (mineruResult) {
+          try {
+            const textConnection = resolveTextStructuringConnection(isOfficial, input);
+            const structuredRaw = await runAIExtraction({
+              connection: textConnection,
+              genInput: markdownGenerationInput(mineruResult.markdown),
+              isOfficial,
+              authUserId,
+              requestSignal: request.signal,
+              fetcher,
+            });
 
-        console.warn("[resume-import] MinerU failed; falling back to legacy pipeline", {
-          format: input.format,
-          reason: mineruFallbackReason,
-          ...(error instanceof MinerUError && error.details ? error.details : {}),
-        });
+            const validated = validateResume(structuredRaw);
+            return Response.json({
+              ...validated,
+              meta: {
+                engine: "mineru" as const,
+                fallbackUsed: false,
+                mineruElapsedMs: mineruResult.elapsedMs,
+              },
+            });
+          } catch (error) {
+            if (request.signal.aborted) {
+              throw error;
+            }
+            if (
+              error instanceof ResumeImportError &&
+              (error.code === "emptyOutput" || error.code === "invalidOutput")
+            ) {
+              mineruFallbackReason = `llm_${error.code}`;
+              console.warn("[resume-import] MinerU failed; falling back to legacy pipeline", {
+                format: input.format,
+                reason: mineruFallbackReason,
+              });
+            } else {
+              throw error;
+            }
+          }
+        }
       }
     } else if (
       input.format === "pdf" &&
       input.pdfFile &&
       input.preferMineru &&
-      !mineruConfig.enabled
+      (!mineruConfig.enabled || (!isOfficial && mineruConfig.allowByok !== true))
     ) {
       mineruFallbackReason = "disabled";
     }

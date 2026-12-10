@@ -39,15 +39,12 @@ export function ModelAssignment({
       {(["text", "pdf"] as const).map((task) => {
         const options = models.filter(
           (model) =>
-            model.provider !== "orcarouter" &&
             isModelConfigured(model) &&
             !model.needsReauth &&
             (task === "text" || canModelParsePdf(model)),
         );
         const selectedId = task === "text" ? textModelId : pdfModelId;
-        const selectedModel = models.find(
-          (m) => m.id === selectedId && m.provider !== "orcarouter",
-        );
+        const selectedModel = models.find((m) => m.id === selectedId);
         const effectiveSelectedId = selectedModel ? selectedId : null;
         const Icon = task === "text" ? PenLine : FileScan;
         const isAssigned = !!effectiveSelectedId;

@@ -1,9 +1,6 @@
-import { ORCA_REFERRAL_URL } from "./orcarouter";
-
 export const OFFICIAL_AI_PROVIDER = "official" as const;
 
 export const AI_PROVIDERS = [
-  "orcarouter",
   "openai",
   "gemini",
   "deepseek",
@@ -174,16 +171,6 @@ export const AI_PROVIDER_DEFINITIONS: Record<AIProvider, ProviderDefinition> = {
     pdfModel: "",
     keyUrl: "https://console.anthropic.com/settings/keys",
   },
-  orcarouter: {
-    name: "OrcaRouter",
-    baseUrl: "https://api.orcarouter.ai/v1",
-    protocol: "chat-completions",
-    protocols: ["chat-completions"],
-    defaultModel: "",
-    pdfModel: "",
-    keyUrl: ORCA_REFERRAL_URL,
-    authMethods: ["api-key", "oauth"],
-  },
 };
 
 export const BUILTIN_AI_MODELS: Record<AIProvider, readonly BuiltinAIModel[]> =
@@ -329,7 +316,6 @@ export const BUILTIN_AI_MODELS: Record<AIProvider, readonly BuiltinAIModel[]> =
         pdfMode: "native",
       },
     ],
-    orcarouter: [],
   };
 
 export const builtinModelId = (provider: AIProvider, model: string) =>
@@ -395,8 +381,6 @@ export function modelSupportsPdf(provider: AIProvider, model: string): boolean {
   ) {
     return true;
   }
-  // OrcaRouter capabilities come from its catalog metadata only.
-  if (provider === "orcarouter") return false;
   if (provider === "gemini") return !id.includes("embedding");
   if (provider === "anthropic") {
     return /claude-(?:3|4|5|sonnet-4|opus-4|haiku-4|sonnet-5|opus-5)/.test(id);
@@ -417,7 +401,7 @@ export function modelSupportsPdf(provider: AIProvider, model: string): boolean {
 
 /**
  * Returns the effective PDF parsing mode for a stored model profile.
- * Catalog-verified capabilities (official, orcarouter, provider-catalog, public-catalog)
+ * Server-resolved capabilities (official, provider-catalog, public-catalog, heuristic)
  * are preserved instead of being overwritten by the narrow local fallback.
  */
 export function getModelPdfMode(model: AIModelProfile): PdfSupportMode {
@@ -425,13 +409,10 @@ export function getModelPdfMode(model: AIModelProfile): PdfSupportMode {
     if (model.pdfMode) return model.pdfMode;
     return model.supportsPdf ? "image" : "none";
   }
-  if (model.provider === "orcarouter") {
-    if (!model.supportsPdf) return "none";
-    return model.pdfMode && model.pdfMode !== "none" ? model.pdfMode : "image";
-  }
   if (
     model.capabilitySource === "provider-catalog" ||
-    model.capabilitySource === "public-catalog"
+    model.capabilitySource === "public-catalog" ||
+    model.capabilitySource === "heuristic"
   ) {
     if (!model.supportsPdf || model.pdfMode === "none") return "none";
     if (model.pdfMode === "native" && protocolSupportsNativePdf(model.protocol)) {
