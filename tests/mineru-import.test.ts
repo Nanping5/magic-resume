@@ -10,9 +10,13 @@ import {
   loadMinerUConfig,
   MinerUError,
   resetMinerUWarningState,
+  sanitizeExtractedMarkdown,
   sanitizeUrlForLog,
   type MinerUConfig,
 } from "../src/lib/server/mineru";
+import { readLimitedJson } from "../src/lib/server/ai-request";
+import { buildNativePdfRequestBody } from "../src/lib/pdf-import-client";
+import { validateResume } from "../src/lib/resume-import-schema";
 import { handleResumeImport } from "../src/lib/server/resume-import";
 import { getPublicOfficialAIStatus } from "../src/lib/server/official-ai";
 import { MARKDOWN_IMPORT_PROMPT } from "../src/lib/resume-import-schema";
@@ -812,4 +816,112 @@ test("handleResumeImport: vision connectivity test (test=true) and Markdown impo
   assert.equal(mdRes.status, 200);
   assert.equal((await mdRes.json()).resume.basic.name, "陈晨");
   assert.equal(mineruInvoked, false);
+});
+
+test("performance optimizations: empty-alt image stripping, DeepSeek Stage 2 thinking disabled, sparse JSON normalization, and bounded JSON reader", async () => {
+  const cleaned = sanitizeExtractedMarkdown(
+    "# 林知行\n![](images/empty.jpg)\n![证书](images/cert.jpg)\n工作经历"
+  );
+  assert.equal(cleaned.includes("images/empty.jpg"), false);
+  assert.equal(cleaned.includes("![证书](images/cert.jpg)"), true);
+
+  // DeepSeek Stage 2 structuring disables thinking and validateResume populates omitted empty fields
+  let capturedBody: any = null;
+  const dsRes = await handleResumeImport(
+    makeRequest({
+      provider: "deepseek",
+      protocol: "chat-completions",
+      apiKey: "ds-test-key",
+      model: "deepseek-flash",
+      baseUrl: "https://api.deepseek.com/v1",
+      format: "pdf",
+      pdfData: VALID_PDF_DATA_URL,
+      fileName: "resume.pdf",
+      preferMineru: true,
+    }),
+    (async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body));
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                basic: { name: "宋哈娜", phone: "13800138000" },
+                experience: [{ company: "字节跳动", position: "高级前端工程师" }],
+              }),
+            },
+          },
+        ],
+      });
+    }) as typeof fetch,
+    {
+      mineruConfig: makeTestMinerUConfig(),
+      mineruFetcher: makeMinerUMockFetcher("宋哈娜\n字节跳动 高级前端工程师"),
+    }
+  );
+  assert.equal(dsRes.status, 200);
+  assert.deepEqual(capturedBody.thinking, { type: "disabled" });
+  const dsData = await dsRes.json();
+  assert.equal(dsData.resume.basic.name, "宋哈娜");
+  assert.deepEqual(dsData.resume.publications, []);
+  assert.deepEqual(dsData.resume.customSections, []);
+  assert.equal(dsData.resume.basic.email, "");
+
+  // Sparse validateResume output matches full empty-placeholder output identically
+  assert.deepEqual(
+    validateResume({ basic: { name: "宋哈娜" } }).resume,
+    validateResume({
+      title: "",
+      basic: {
+        name: "宋哈娜",
+        title: "",
+        email: "",
+        phone: "",
+        location: "",
+        employementStatus: "",
+        birthDate: "",
+        customFields: [],
+      },
+      education: [],
+      experience: [],
+      projects: [],
+      publications: [],
+      skills: [],
+      selfEvaluation: [],
+      customSections: [],
+    }).resume
+  );
+
+  // buildNativePdfRequestBody produces valid prebuilt JSON with normalized PDF data URL
+  const prebuilt = buildNativePdfRequestBody(
+    {
+      provider: "deepseek",
+      protocol: "chat-completions",
+      apiKey: "ds-key",
+      model: "deepseek-flash",
+      baseUrl: "https://api.deepseek.com/v1",
+    },
+    `data:application/octet-stream;base64,${PDF_BYTES.toString("base64")}`,
+    "cv.pdf",
+    { preferMineru: true }
+  );
+  assert.ok(prebuilt);
+  const parsedPrebuilt = JSON.parse(prebuilt);
+  assert.equal(parsedPrebuilt.preferMineru, true);
+  assert.ok(parsedPrebuilt.pdfData.startsWith("data:application/pdf;base64,"));
+
+  // readLimitedJson rejects oversized declared content-length before draining stream
+  await assert.rejects(
+    () =>
+      readLimitedJson(
+        new Request("http://localhost/api/resume-import", {
+          method: "POST",
+          headers: { "content-length": "99999999" },
+          body: "{}",
+        }),
+        1024
+      ),
+    (err: unknown) => (err as any)?.code === "requestTooLarge"
+  );
 });

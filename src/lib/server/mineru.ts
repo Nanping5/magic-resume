@@ -12,8 +12,8 @@ export const DEFAULT_MINERU_BASE_URL = "https://mineru.net";
 export const DEFAULT_MINERU_MODEL_VERSION = "vlm" as const;
 export const DEFAULT_MINERU_LANGUAGE = "ch";
 export const DEFAULT_MINERU_TIMEOUT_MS = 25_000;
-export const DEFAULT_MINERU_POLL_INTERVAL_MS = 800;
-export const MAX_MINERU_POLL_INTERVAL_MS = 2_000;
+export const DEFAULT_MINERU_POLL_INTERVAL_MS = 500;
+export const MAX_MINERU_POLL_INTERVAL_MS = 1_000;
 export const MAX_MINERU_BATCH_FILES = 50;
 export const MAX_MINERU_FILE_BYTES = 200 * 1024 * 1024;
 export const MAX_MINERU_ZIP_BYTES = 20 * 1024 * 1024;
@@ -188,11 +188,13 @@ function sanitizeFilename(name: string, index: number): string {
 }
 
 export function sanitizeExtractedMarkdown(raw: string): string {
-  // Strip unsafe control chars (keeping tab/newline/CR) and collapse excess blank lines.
+  // Strip unsafe control chars (keeping tab/newline/CR), empty-alt image placeholders
+  // emitted by MinerU, and collapse excess blank lines.
   const cleaned = raw
     .replace(/^\uFEFF/, "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g, "")
     .replace(/\r\n/g, "\n")
+    .replace(/!\[\s*\]\([^)\n]+\)/g, "")
     .replace(/\n{4,}/g, "\n\n\n")
     .trim();
 
@@ -257,14 +259,26 @@ async function fetchWithRetry(
     maxRetries?: number;
     stepLabel: string;
     allowPrivateResolve?: boolean;
+    verifiedOrigins?: Set<string>;
   }
 ): Promise<Response> {
-  const { fetcher, signal, deadlineMs, maxRetries = 1, stepLabel } = options;
+  const { fetcher, signal, deadlineMs, maxRetries = 1, stepLabel, verifiedOrigins } = options;
+
+  let originKey: string | null = null;
+  try {
+    originKey = new URL(url).origin;
+  } catch {
+    originKey = null;
+  }
+  const alreadyVerifiedInCall = originKey !== null && verifiedOrigins?.has(originKey) === true;
 
   try {
     await assertPublicEndpointUrl(url, {
-      resolveDns: fetcher === fetch && !options.allowPrivateResolve,
+      resolveDns: fetcher === fetch && !options.allowPrivateResolve && !alreadyVerifiedInCall,
     });
+    if (originKey && verifiedOrigins) {
+      verifiedOrigins.add(originKey);
+    }
   } catch {
     throw new MinerUError(
       "invalid_config",
@@ -431,6 +445,7 @@ export async function extractMarkdownWithMinerU(
     Authorization: `Bearer ${config.apiKey}`,
     "Content-Type": "application/json",
   };
+  const verifiedOrigins = new Set<string>();
 
   // Step 1: Request presigned batch upload URLs
   const sanitizedFiles = files.map((file, index) => ({
@@ -458,7 +473,7 @@ export async function extractMarkdownWithMinerU(
         })),
       }),
     },
-    { fetcher, signal: overallSignal, deadlineMs, maxRetries: 1, stepLabel: "file-urls/batch" }
+    { fetcher, signal: overallSignal, deadlineMs, maxRetries: 1, stepLabel: "file-urls/batch", verifiedOrigins }
   );
 
   if (!batchRes.ok) {
@@ -511,7 +526,11 @@ export async function extractMarkdownWithMinerU(
         uploadUrl,
         {
           method: "PUT",
-          body: new Uint8Array(item.data),
+          body: new Uint8Array(
+            item.data.buffer,
+            item.data.byteOffset,
+            item.data.byteLength
+          ),
         },
         {
           fetcher,
@@ -519,6 +538,7 @@ export async function extractMarkdownWithMinerU(
           deadlineMs,
           maxRetries: 1,
           stepLabel: `oss-upload[${index}]`,
+          verifiedOrigins,
         }
       );
 
@@ -574,6 +594,7 @@ export async function extractMarkdownWithMinerU(
         deadlineMs,
         maxRetries: 1,
         stepLabel: "extract-results/batch",
+        verifiedOrigins,
       }
     );
 
@@ -680,6 +701,7 @@ export async function extractMarkdownWithMinerU(
           deadlineMs,
           maxRetries: 1,
           stepLabel: `zip-download[${index}]`,
+          verifiedOrigins,
         }
       );
 

@@ -170,6 +170,7 @@ function generationInput(input: ImportInput): AIGenerationInput {
     system: MARKDOWN_IMPORT_PROMPT,
     text: JSON.stringify({ format: "markdown", document: input.markdown }),
     json: true,
+    disableThinking: true,
     maxTokens: 8192,
   };
   if (input.format === "image") {
@@ -204,6 +205,7 @@ function markdownGenerationInput(markdown: string): AIGenerationInput {
     system: MARKDOWN_IMPORT_PROMPT,
     text: JSON.stringify({ format: "markdown", document: markdown }),
     json: true,
+    disableThinking: true,
     maxTokens: 8192,
   };
 }

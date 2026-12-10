@@ -55,14 +55,30 @@ export function canSendNativePdfRequest(
   fileName: string,
   options?: { preferMineru?: boolean }
 ): boolean {
+  return buildNativePdfRequestBody(connection, pdfData, fileName, options) !== null;
+}
+
+/**
+ * Builds the serialized JSON body once if its UTF-8 byte length fits within
+ * `MAX_PDF_REQUEST_BYTES`, avoiding double multi-MB JSON serialization.
+ */
+export function buildNativePdfRequestBody(
+  connection: PdfImportConnection,
+  pdfData: string,
+  fileName: string,
+  options?: { preferMineru?: boolean; skipMineru?: boolean }
+): string | null {
   const body = JSON.stringify({
     ...connection,
     format: "pdf",
-    pdfData,
+    pdfData: normalizePdfDataUrl(pdfData),
     fileName,
     ...(options?.preferMineru ? { preferMineru: true } : {}),
+    ...(options?.skipMineru ? { skipMineru: true } : {}),
   });
-  return new TextEncoder().encode(body).byteLength <= MAX_PDF_REQUEST_BYTES;
+  return new TextEncoder().encode(body).byteLength <= MAX_PDF_REQUEST_BYTES
+    ? body
+    : null;
 }
 
 export async function requestNativePdfImport(
@@ -70,8 +86,11 @@ export async function requestNativePdfImport(
   pdfData: string,
   fileName: string,
   signal?: AbortSignal,
-  options?: { preferMineru?: boolean; skipMineru?: boolean }
+  options?: { preferMineru?: boolean; skipMineru?: boolean; prebuiltBody?: string }
 ) {
+  if (options?.prebuiltBody !== undefined) {
+    return postSerializedResumeImport(connection, options.prebuiltBody, signal);
+  }
   return requestResumeImport(
     connection,
     {
@@ -92,6 +111,10 @@ export async function requestMarkdownImport(connection: PdfImportConnection, mar
 async function requestResumeImport(connection: PdfImportConnection, payload: object, signal?: AbortSignal) {
   const body = JSON.stringify({ ...connection, ...payload });
   if (new Blob([body]).size > MAX_PDF_REQUEST_BYTES) throw new ResumeImportError("requestTooLarge");
+  return postSerializedResumeImport(connection, body, signal);
+}
+
+async function postSerializedResumeImport(connection: PdfImportConnection, body: string, signal?: AbortSignal) {
   try {
     const response = await fetchAIClient(connection, "/api/resume-import", {
       method: "POST", headers: { "Content-Type": "application/json" }, body,

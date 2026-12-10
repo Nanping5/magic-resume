@@ -31,7 +31,7 @@ import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { MAX_PDF_IMPORT_PAGES, MAX_PDF_FILE_BYTES, MAX_PDF_REQUEST_BYTES, isPdfImportConfigured } from "@/config/pdf-import";
 import { getModelPdfMode, getTaskModel, isModelConfigured, modelDisplayName, toAIConnection } from "@/config/ai-models";
 import {
-    canSendNativePdfRequest,
+    buildNativePdfRequestBody,
     normalizePdfDataUrl,
     pdfImportErrorMessage,
     requestImageImport,
@@ -296,15 +296,13 @@ export const ResumeWorkbench = () => {
             throw new ResumeImportError("tooManyImages", 400);
         }
 
-        const images: string[] = [];
+        const images = await Promise.all(files.map((file) => prepareImageForImport(file)));
         let totalSize = 0;
-        for (const file of files) {
-            const dataUrl = await prepareImageForImport(file);
+        for (const dataUrl of images) {
             totalSize += dataUrl.length;
             if (totalSize > MAX_PDF_REQUEST_BYTES) {
                 throw new ResumeImportError("imageRequestTooLarge", 413);
             }
-            images.push(dataUrl);
         }
 
         const connection = toAIConnection(pdfConnection);
@@ -338,14 +336,15 @@ export const ResumeWorkbench = () => {
         let data;
         if (pdfMode === "native" || mineruEnabled) {
             const pdfData = await readPdfAsDataUrl(file);
-            if (canSendNativePdfRequest(connection, pdfData, file.name, { preferMineru: mineruEnabled })) {
+            const prebuiltBody = buildNativePdfRequestBody(connection, pdfData, file.name, { preferMineru: mineruEnabled });
+            if (prebuiltBody !== null) {
                 try {
                     data = await requestNativePdfImport(
                         connection,
                         pdfData,
                         file.name,
                         undefined,
-                        { preferMineru: mineruEnabled }
+                        { preferMineru: mineruEnabled, prebuiltBody }
                     );
                 } catch (error) {
                     if (error instanceof ResumeImportError && error.code === "mineruFallbackRequired") {

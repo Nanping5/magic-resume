@@ -55,7 +55,7 @@ MINERU_BASE_URL=https://mineru.net
 MINERU_MODEL_VERSION=vlm        # 可选 vlm（默认，版面与图片精度高）或 pipeline（轻量传统管线）
 MINERU_LANGUAGE=ch              # 默认 ch，支持 en / japan / korean 等
 MINERU_TIMEOUT_MS=25000         # 整体超时预算（5000 ~ 90000 ms），超时立即触发自动回退
-MINERU_POLL_INTERVAL_MS=800     # 初始轮询间隔（50 ~ 5000 ms），自适应上限 2000 ms
+MINERU_POLL_INTERVAL_MS=500     # 初始轮询间隔（50 ~ 5000 ms），自适应上限 1000 ms
 ```
 
 ### 安全与限额说明
