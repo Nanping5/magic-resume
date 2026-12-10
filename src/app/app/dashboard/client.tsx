@@ -28,6 +28,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/shared/Logo";
 import { useLocale, useTranslations } from "@/i18n/compat/client";
@@ -93,8 +98,9 @@ const DashboardShell = ({
         className="border-r border-border/40 bg-card/50 backdrop-blur-xl"
       >
         <SidebarHeader className="h-16 flex items-center justify-center border-b border-border/40">
-          <div
-            className="w-full cursor-pointer justify-center flex items-center gap-2"
+          <button
+            type="button"
+            className="w-full cursor-pointer justify-center flex items-center gap-2 bg-transparent border-0"
             onClick={handleLogoClick}
           >
             <Logo
@@ -106,7 +112,7 @@ const DashboardShell = ({
                 {t("sidebar.appName")}
               </span>
             )}
-          </div>
+          </button>
         </SidebarHeader>
         <SidebarContent className="px-3 py-4">
           <SidebarGroup>
@@ -128,8 +134,9 @@ const DashboardShell = ({
                                   : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                               }`}
                             >
-                              <div
-                                className="flex items-center gap-3 px-2 cursor-pointer w-full"
+                              <button
+                                type="button"
+                                className="flex items-center gap-3 px-2 cursor-pointer w-full text-left"
                                 onClick={() => handleItemClick(item)}
                               >
                                 <item.icon />
@@ -138,7 +145,7 @@ const DashboardShell = ({
                                     {item.title}
                                   </span>
                                 )}
-                              </div>
+                              </button>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         </TooltipTrigger>
@@ -194,25 +201,48 @@ const DashboardShell = ({
                   </TooltipProvider>
                 </div>
               ) : (
-                <TooltipProvider delayDuration={0}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={handleLogoutClick}
-                        className="mx-auto h-9 w-9 text-muted-foreground hover:text-destructive cursor-pointer"
-                        aria-label={t("sidebar.logout")}
-                      >
-                        <User className="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="right">
-                      {user.username} · {t("sidebar.logout")}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <Popover>
+                  <TooltipProvider delayDuration={0}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <PopoverTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="mx-auto h-9 w-9 text-muted-foreground hover:text-foreground cursor-pointer"
+                            aria-label={`${user.username} · ${t("sidebar.account")}`}
+                          >
+                            <User className="h-4 w-4" />
+                          </Button>
+                        </PopoverTrigger>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">
+                        {user.username}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                  <PopoverContent side="right" align="end" className="w-52 p-2.5 space-y-2">
+                    <div className="px-1.5 py-1">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {user.username}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {t("sidebar.account")}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleLogoutClick}
+                      className="w-full justify-start gap-2 text-muted-foreground hover:text-destructive cursor-pointer"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>{t("sidebar.logout")}</span>
+                    </Button>
+                  </PopoverContent>
+                </Popover>
               )}
             </div>
           )}

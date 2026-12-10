@@ -8,6 +8,7 @@ import { EditPanel } from "@/components/editor/EditPanel";
 import PreviewPanel from "@/components/preview";
 import PreviewDock from "@/components/preview/PreviewDock";
 import { MobileWorkbench } from "@/components/mobile/MobileWorkbench";
+import { DESKTOP_MEDIA_QUERY } from "@/hooks/use-mobile";
 import { PanelResizeHandle } from "react-resizable-panels";
 import {
   ResizableHandle,
@@ -158,10 +159,6 @@ const LayoutControls = memo(
 );
 
 LayoutControls.displayName = "LayoutControls";
-
-export const runtime = "edge";
-
-const DESKTOP_MEDIA_QUERY = "(min-width: 768px) and (min-height: 500px)";
 
 export default function Home() {
   const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false);
@@ -453,33 +450,50 @@ export default function Home() {
                   <DragHandle />
                 </>
               )}
-              {/* 预览面板 - 使用 CSS 隐藏而非条件渲染，确保导出时 #resume-preview 始终在 DOM 中 */}
-              <ResizablePanel
-                id="preview-panel"
-                order={3}
-                collapsible={false}
-                defaultSize={panelSizes?.[2]}
-                className={cn(
-                  "bg-gray-100 dark:bg-background",
-                  previewPanelCollapsed && "hidden"
-                )}
-              >
-                <div
-                  className="h-full overflow-y-auto"
-                  data-preview-scroll-container="true"
+              {/* 预览面板 - 折叠时改为离屏 210mm 容器而非 display:none，确保导出宽度测量准确 */}
+              {!previewPanelCollapsed && (
+                <ResizablePanel
+                  id="preview-panel"
+                  order={3}
+                  collapsible={false}
+                  defaultSize={panelSizes?.[2]}
+                  className="bg-gray-100 dark:bg-background"
                 >
-                  <PreviewPanel
-                    sidePanelCollapsed={sidePanelCollapsed}
-                    editPanelCollapsed={editPanelCollapsed}
-                    previewPanelCollapsed={previewPanelCollapsed}
-                    toggleSidePanel={toggleSidePanel}
-                    toggleEditPanel={toggleEditPanel}
-                    togglePreviewPanel={togglePreviewPanel}
-                  />
-                </div>
-              </ResizablePanel>
+                  <div
+                    className="h-full overflow-y-auto"
+                    data-preview-scroll-container="true"
+                  >
+                    <PreviewPanel
+                      sidePanelCollapsed={sidePanelCollapsed}
+                      editPanelCollapsed={editPanelCollapsed}
+                      previewPanelCollapsed={previewPanelCollapsed}
+                      toggleSidePanel={toggleSidePanel}
+                      toggleEditPanel={toggleEditPanel}
+                      togglePreviewPanel={togglePreviewPanel}
+                    />
+                  </div>
+                </ResizablePanel>
+              )}
             </ResizablePanelGroup>
           </div>
+          {previewPanelCollapsed && (
+            <div
+              className="fixed -left-[10000px] top-0 w-[210mm] opacity-0 pointer-events-none"
+              aria-hidden="true"
+              ref={(el) => {
+                if (el) el.inert = true;
+              }}
+            >
+              <PreviewPanel
+                sidePanelCollapsed={sidePanelCollapsed}
+                editPanelCollapsed={editPanelCollapsed}
+                previewPanelCollapsed={previewPanelCollapsed}
+                toggleSidePanel={toggleSidePanel}
+                toggleEditPanel={toggleEditPanel}
+                togglePreviewPanel={togglePreviewPanel}
+              />
+            </div>
+          )}
 
           <PreviewDock
             sidePanelCollapsed={sidePanelCollapsed}

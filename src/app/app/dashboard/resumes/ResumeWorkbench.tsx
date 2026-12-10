@@ -200,29 +200,6 @@ export const ResumeWorkbench = () => {
         const isBlank = !templateId;
         const newId = createResume(templateId, isBlank);
 
-        if (templateId) {
-            const template = DEFAULT_TEMPLATES.find((t) => t.id === templateId);
-            if (template) {
-                const { resumes, updateResume } = useResumeStore.getState();
-                const resume = resumes[newId];
-                if (resume) {
-                    updateResume(newId, {
-                        globalSettings: {
-                            ...resume.globalSettings,
-                            themeColor: template.colorScheme.primary,
-                            sectionSpacing: template.spacing.sectionGap,
-                            paragraphSpacing: template.spacing.itemGap,
-                            pagePadding: template.spacing.contentPadding,
-                        },
-                        basic: {
-                            ...resume.basic,
-                            layout: template.basic.layout,
-                        },
-                    });
-                }
-            }
-        }
-
         setIsCreateModalOpen(false);
         setActiveResume(newId);
         router.push({ to: "/app/workbench/$id", params: { id: newId } });

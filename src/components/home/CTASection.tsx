@@ -13,7 +13,7 @@ export default function CTASection() {
           <h2>{t("title")}</h2>
           <p>{t("description")}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           {user ? (
             <Link href="/app/dashboard/resumes" className="landing-button">
               {t("dashboardButton")}

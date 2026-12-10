@@ -329,7 +329,7 @@
         "goToSettings": "前往设置"
       },
       "deleteConfirmTitle": "确认删除简历？",
-      "deleteConfirmDescription": "此操作无法撤销。这将永久删除此简历，并从设备中移除数据。",
+      "deleteConfirmDescription": "此操作无法撤销。这将永久删除此简历，并从您的云端账号中移除数据。",
       "createDialog": {
         "title": "新建简历",
         "description": "从空白模板开始创建新简历",
@@ -417,7 +417,7 @@
         },
         "gemini": {
           "title": "Gemini",
-          "description": "支持润色、语法检查和 PDF 图片识别导入。推荐模型 ID：gemini-flash-latest",
+          "description": "支持 AI 润色、AI 助手与 PDF 图片识别导入。推荐模型 ID：gemini-flash-latest",
           "apiKey": "Gemini API Key",
           "modelId": "Gemini 模型 ID"
         },
@@ -683,7 +683,9 @@
             "callbackFailed": "未能完成登录",
             "returnToSettings": "返回 AI 设置"
           }
-        }
+        },
+        "catalogDescription": "每个厂商只需配置一次 API Key，可使用内置模型或从服务商获取更多模型，再分配给文字助手（润色、AI 助手与 Markdown 导入）和 PDF 解析。",
+        "textDescription": "简历润色 · AI 助手 · Markdown 导入"
       }
     },
     "templates": {
@@ -939,7 +941,8 @@
         "date": "项目时间",
         "description": "项目描述",
         "link": "项目链接",
-        "linkLabel": "显示文字"
+        "linkLabel": "显示文字",
+        "technologies": "技术栈"
       },
       "placeholders": {
         "name": "请输入项目名称",
@@ -947,7 +950,8 @@
         "date": "项目时间范围",
         "description": "简要描述项目背景和目标",
         "link": "项目链接",
-        "linkLabel": "显示文字"
+        "linkLabel": "显示文字",
+        "technologies": "使用的技术和工具"
       },
       "hints": {
         "linkLabel": "显示文字留空时，将自动显示域名或完整链接。链接仅支持 http:// 或 https:// 链接。"
@@ -988,7 +992,8 @@
         "description": "学校简介",
         "gpa": "GPA",
         "startDate": "开始时间",
-        "endDate": "结束时间"
+        "endDate": "结束时间",
+        "location": "地点"
       },
       "placeholders": {
         "school": "请输入学校名称",
@@ -996,7 +1001,8 @@
         "major": "请输入专业名称",
         "date": "请输入就读时间范围",
         "description": "请输入学校简介",
-        "gpa": "请输入GPA"
+        "gpa": "请输入GPA",
+        "location": "请输入地点"
       },
       "buttons": {
         "edit": "编辑",
@@ -1260,7 +1266,10 @@
       "urlPlaceholder": "输入图片链接",
       "invalidUrl": "图片链接无效或无法访问，请尝试使用其他图片链接",
       "timeout": "加载超时",
-      "loadError": "图片加载失败"
+      "loadError": "图片加载失败",
+      "error": "图片上传失败，请重试",
+      "applyUrl": "应用链接",
+      "loading": "加载中..."
     },
     "config": {
       "aspectRatio": "宽高比",
@@ -1410,7 +1419,8 @@
       "invalidCredentials": "用户名或密码错误",
       "tooManyRequests": "请求过于频繁，请稍后再试",
       "networkError": "网络请求失败，请稍后重试",
-      "unknown": "操作失败，请稍后重试"
+      "unknown": "操作失败，请稍后重试",
+      "passwordTooLong": "密码长度不能超过 72 位"
     }
   },
   "aiPolishDialog": {

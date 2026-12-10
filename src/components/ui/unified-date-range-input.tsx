@@ -2,7 +2,7 @@
 import { DateInput } from "@heroui/date-input";
 import { HeroUIProvider } from "@heroui/react";
 import { CalendarDate, parseDate } from "@internationalized/date";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 import { useLocale } from "@/i18n/compat/client";
@@ -66,6 +66,10 @@ export function UnifiedDateRangeInput({
     () => parseRange(value)
   );
 
+  useEffect(() => {
+    setRange(parseRange(value));
+  }, [value]);
+
   const isPresent = value.includes("至今") || value.includes("Present");
 
   const updateValue = (
@@ -92,19 +96,15 @@ export function UnifiedDateRangeInput({
   };
 
   const handleStartChange = (newStart: CalendarDate | null) => {
-    setRange((prev) => {
-      const next = { start: newStart, end: prev.end };
-      updateValue(next.start, next.end);
-      return next;
-    });
+    const next = { start: newStart, end: range.end };
+    setRange(next);
+    updateValue(next.start, next.end);
   };
 
   const handleEndChange = (newEnd: CalendarDate | null) => {
-    setRange((prev) => {
-      const next = { start: prev.start, end: newEnd };
-      updateValue(next.start, next.end);
-      return next;
-    });
+    const next = { start: range.start, end: newEnd };
+    setRange(next);
+    updateValue(next.start, next.end);
   };
 
   return (

@@ -46,7 +46,6 @@ import { handleModelsRequest } from "../src/lib/server/ai-models";
 import { validateImportInput } from "../src/lib/server/resume-import";
 import { assertPublicEndpointUrl, isPrivateOrReservedIp } from "../src/lib/server/ssrf";
 import { Route as PolishRoute } from "../src/routes/api/polish";
-import { Route as GrammarRoute } from "../src/routes/api/grammar";
 import { Route as AiTestRoute } from "../src/routes/api/ai-test";
 import { Route as ResumeImportRoute } from "../src/routes/api/resume-import";
 import { Route as AiAssistantRoute } from "../src/routes/api/ai-assistant";
@@ -95,7 +94,6 @@ afterEach(() => {
 test("all AI, model, and export HTTP routes reject unauthenticated requests with 401", async () => {
   const routes = [
     PolishRoute,
-    GrammarRoute,
     AiTestRoute,
     ResumeImportRoute,
     AiAssistantRoute,

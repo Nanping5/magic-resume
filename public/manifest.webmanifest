@@ -1,0 +1,21 @@
+{
+  "name": "Nam简历 - Cloud AI Resume Builder",
+  "short_name": "Nam简历",
+  "description": "Cloud-synced AI resume builder with isolated per-account storage, curated templates, and multi-format export.",
+  "start_url": "/zh",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#171717",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

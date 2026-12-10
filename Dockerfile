@@ -7,11 +7,12 @@ RUN npm install -g corepack@latest && corepack enable
 WORKDIR /app
 
 FROM base AS deps
+ARG NPM_REGISTRY=https://registry.npmjs.org
 COPY package.json pnpm-lock.yaml ./
 ENV PUPPETEER_SKIP_DOWNLOAD=1 \
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --registry="${NPM_REGISTRY}"
 
 FROM deps AS builder
 ARG VITE_SITE_URL
@@ -21,12 +22,13 @@ COPY . .
 RUN pnpm run build && pnpm prune --prod
 
 FROM base AS runner
+ARG ALPINE_MIRROR=
 ENV NODE_ENV=production
 WORKDIR /app
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodeapp
-RUN sed -i -E 's#https://[^/]*alpinelinux\.org#https://mirrors.aliyun.com/alpine#g' /etc/apk/repositories \
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https://[^/]*alpinelinux\\.org#${ALPINE_MIRROR}#g" /etc/apk/repositories; fi \
     && apk add --no-cache tini chromium fontconfig font-dejavu font-noto-cjk
 RUN mkdir -p /app/data && chown -R nodeapp:nodejs /app/data
 

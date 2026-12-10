@@ -81,6 +81,7 @@ export function AIAssistantWindow() {
     isAnalyzing,
     error,
     result,
+    appliedTextById,
     closeAssistant,
     setMode,
     setJobDescription,
@@ -89,11 +90,12 @@ export function AIAssistantWindow() {
     runAnalysis,
     setSuggestionStatus,
     markSuggestionsStatus,
+    setAppliedText,
+    setAppliedTexts,
   } = useAIAssistantStore();
 
   const [manualOpenIds, setManualOpenIds] = useState<Record<string, boolean>>({});
   const [manualDrafts, setManualDrafts] = useState<Record<string, string>>({});
-  const [appliedTextById, setAppliedTextById] = useState<Record<string, string>>({});
   const [batchPreviewOpen, setBatchPreviewOpen] = useState(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
 
@@ -107,7 +109,6 @@ export function AIAssistantWindow() {
   useEffect(() => {
     setManualOpenIds({});
     setManualDrafts({});
-    setAppliedTextById({});
     setBatchPreviewOpen(false);
     setBatchSelectedIds([]);
   }, [result?.analyzedAt]);
@@ -159,10 +160,7 @@ export function AIAssistantWindow() {
     const appliedSource = (overrideText ?? suggestion.suggestedText).trim();
     updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     setSuggestionStatus(suggestion.id, "accepted");
-    setAppliedTextById((prev) => ({
-      ...prev,
-      [suggestion.id]: appliedSource,
-    }));
+    setAppliedText(suggestion.id, appliedSource);
     setManualOpenIds((prev) => ({ ...prev, [suggestion.id]: false }));
     toast.success(t("toast.appliedSingle"));
   };
@@ -232,16 +230,14 @@ export function AIAssistantWindow() {
 
     updateResume(activeResume.id, patch, { splitHistoryGroup: true });
     markSuggestionsStatus(appliedIds, "accepted");
-    setAppliedTextById((prev) => {
-      const next = { ...prev };
-      const appliedSet = new Set(appliedIds);
-      for (const item of selected) {
-        if (appliedSet.has(item.id)) {
-          next[item.id] = item.suggestedText.trim();
-        }
+    const nextApplied: Record<string, string> = {};
+    const appliedSet = new Set(appliedIds);
+    for (const item of selected) {
+      if (appliedSet.has(item.id)) {
+        nextApplied[item.id] = item.suggestedText.trim();
       }
-      return next;
-    });
+    }
+    setAppliedTexts(nextApplied);
     setBatchPreviewOpen(false);
     toast.success(t("toast.appliedBatch", { count: appliedIds.length }));
   };
@@ -327,7 +323,7 @@ export function AIAssistantWindow() {
                     <span>{t("title")}</span>
                     <Badge
                       variant="secondary"
-                      className="text-[10px] font-medium px-1.5 py-0 h-4.5"
+                      className="text-[10px] font-medium px-1.5 py-0 h-[18px]"
                     >
                       ResumeSkills
                     </Badge>
@@ -366,7 +362,10 @@ export function AIAssistantWindow() {
                   <button
                     type="button"
                     className="text-muted-foreground hover:text-foreground transition-colors shrink-0 inline-flex items-center gap-1"
-                    onClick={() => router.push("/app/dashboard/ai")}
+                    onClick={() => {
+                      closeAssistant();
+                      router.push("/app/dashboard/ai");
+                    }}
                   >
                     <Settings className="h-3 w-3" />
                     <span>{t("configureModel")}</span>
@@ -382,7 +381,10 @@ export function AIAssistantWindow() {
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-xs shrink-0"
-                    onClick={() => router.push("/app/dashboard/ai")}
+                    onClick={() => {
+                      closeAssistant();
+                      router.push("/app/dashboard/ai");
+                    }}
                   >
                     {t("goConfigure")}
                   </Button>
@@ -566,7 +568,10 @@ export function AIAssistantWindow() {
                       size="sm"
                       variant="outline"
                       className="h-7 text-xs"
-                      onClick={() => router.push("/app/dashboard/ai")}
+                      onClick={() => {
+                        closeAssistant();
+                        router.push("/app/dashboard/ai");
+                      }}
                     >
                       {t("goConfigure")}
                     </Button>

@@ -21,6 +21,7 @@ type TemplateItem = (typeof DEFAULT_TEMPLATES)[number];
 
 interface TemplatePreviewProps {
   template: TemplateItem;
+  templateName: string;
   isActive: boolean;
   snapshotSrc: string | null;
   onSelect: (templateId: string) => void;
@@ -28,12 +29,15 @@ interface TemplatePreviewProps {
 
 const TemplatePreview = ({
   template,
+  templateName,
   isActive,
   snapshotSrc,
   onSelect,
 }: TemplatePreviewProps) => {
   return (
     <button
+      type="button"
+      aria-label={templateName}
       onPointerEnter={() => void preloadTemplateComponent(template.layout)}
       onFocus={() => void preloadTemplateComponent(template.layout)}
       onClick={() => onSelect(template.id)}
@@ -48,7 +52,7 @@ const TemplatePreview = ({
         {snapshotSrc ? (
           <img
             src={snapshotSrc}
-            alt={template.name}
+            alt={templateName}
             className="h-full w-full object-cover object-top"
             loading="lazy"
             decoding="async"
@@ -58,7 +62,7 @@ const TemplatePreview = ({
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-gray-50 to-gray-100 text-gray-500 dark:from-card dark:to-background dark:text-muted-foreground">
             <ImageIcon className="h-8 w-8" />
             <span className="px-4 text-center text-sm font-medium">
-              {template.name}
+              {templateName}
             </span>
           </div>
         )}
@@ -77,11 +81,17 @@ const TemplatePreview = ({
 
 const TemplateSheet = ({ children }: { children?: React.ReactNode }) => {
   const t = useTranslations("templates");
+  const tDashboardTemplates = useTranslations("dashboard.templates");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const templateId = useResumeStore((state) => state.activeResume?.templateId);
   const setTemplate = useResumeStore((state) => state.setTemplate);
   const { snapshotMap } = useTemplateSnapshots(locale);
+
+  const getTemplateName = (template: TemplateItem) => {
+    const key = template.id === "left-right" ? "leftRight" : template.id;
+    return tDashboardTemplates(`${key}.name`) || template.name;
+  };
 
   const currentTemplate =
     DEFAULT_TEMPLATES.find((template) => template.id === templateId) ||
@@ -108,6 +118,7 @@ const TemplateSheet = ({ children }: { children?: React.ReactNode }) => {
                 <TemplatePreview
                   key={template.id}
                   template={template}
+                  templateName={getTemplateName(template)}
                   isActive={template.id === currentTemplate.id}
                   snapshotSrc={snapshotMap[template.id]}
                   onSelect={setTemplate}

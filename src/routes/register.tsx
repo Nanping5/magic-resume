@@ -106,6 +106,7 @@ function RegisterPage() {
       "usernameTaken",
       "passwordRequired",
       "passwordWeak",
+      "passwordTooLong",
       "confirmPasswordRequired",
       "passwordMismatch",
       "captchaRequired",

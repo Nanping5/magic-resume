@@ -73,6 +73,7 @@ function LoginPage() {
       "usernameTaken",
       "passwordRequired",
       "passwordWeak",
+      "passwordTooLong",
       "confirmPasswordRequired",
       "passwordMismatch",
       "captchaRequired",

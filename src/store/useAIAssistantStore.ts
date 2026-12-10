@@ -25,6 +25,7 @@ interface AIAssistantStore {
   isAnalyzing: boolean;
   error: AssistantErrorState | null;
   result: AssistantAnalysisResult | null;
+  appliedTextById: Record<string, string>;
 
   openAssistant: (mode?: AssistantMode) => void;
   closeAssistant: () => void;
@@ -39,6 +40,8 @@ interface AIAssistantStore {
   runAnalysis: (resume: ResumeData | null, locale: string) => Promise<boolean>;
   setSuggestionStatus: (suggestionId: string, status: SuggestionStatus) => void;
   markSuggestionsStatus: (suggestionIds: string[], status: SuggestionStatus) => void;
+  setAppliedText: (suggestionId: string, text: string) => void;
+  setAppliedTexts: (entries: Record<string, string>) => void;
 }
 
 let activeController: AbortController | null = null;
@@ -52,6 +55,7 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
   isAnalyzing: false,
   error: null,
   result: null,
+  appliedTextById: {},
 
   openAssistant: (mode) =>
     set((state) => ({
@@ -89,12 +93,13 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
       isAnalyzing: false,
       error: null,
       result: null,
+      appliedTextById: {},
     });
   },
 
   clearError: () => set({ error: null }),
 
-  clearResult: () => set({ result: null, error: null }),
+  clearResult: () => set({ result: null, error: null, appliedTextById: {} }),
 
   cancelAnalysis: () => {
     if (activeController) {
@@ -247,6 +252,7 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
         isAnalyzing: false,
         error: null,
         result: payload as AssistantAnalysisResult,
+        appliedTextById: {},
       });
       return true;
     } catch (error) {
@@ -301,6 +307,22 @@ export const useAIAssistantStore = create<AIAssistantStore>((set, get) => ({
         },
       };
     }),
+
+  setAppliedText: (suggestionId, text) =>
+    set((state) => ({
+      appliedTextById: {
+        ...state.appliedTextById,
+        [suggestionId]: text,
+      },
+    })),
+
+  setAppliedTexts: (entries) =>
+    set((state) => ({
+      appliedTextById: {
+        ...state.appliedTextById,
+        ...entries,
+      },
+    })),
 }));
 
 registerSessionResetListener(() => {
@@ -317,5 +339,6 @@ registerSessionResetListener(() => {
     isAnalyzing: false,
     error: null,
     result: null,
+    appliedTextById: {},
   });
 });

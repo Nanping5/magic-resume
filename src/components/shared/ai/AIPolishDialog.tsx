@@ -174,6 +174,13 @@ export default function AIPolishDialog({
   }, [polishedContent]);
 
   useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();

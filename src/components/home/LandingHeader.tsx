@@ -12,6 +12,7 @@ export default function LandingHeader() {
   const t = useTranslations("home.redesign");
   const headerT = useTranslations("home.header");
   const authT = useTranslations("auth");
+  const commonT = useTranslations("common");
   const [open, setOpen] = useState(false);
 
   const user = useAuthStore((state) => state.user);
@@ -52,12 +53,15 @@ export default function LandingHeader() {
           aria-label={t("nav.home")}
         >
           <Logo size={36} className="landing-brand-logo" />
-          <span>Nam简历</span>
+          <span>{commonT("title")}</span>
         </Link>
         <div className="landing-header-actions">
           <Link
             href={locale === "zh" ? "/en" : "/zh"}
-            onClick={() => switchLocale(locale === "zh" ? "en" : "zh")}
+            onClick={(event) => {
+              event.preventDefault();
+              switchLocale(locale === "zh" ? "en" : "zh");
+            }}
             className="landing-icon-button landing-language cursor-pointer"
             aria-label={t("nav.language")}
           >

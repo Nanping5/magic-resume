@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        - VITE_SITE_URL=${VITE_SITE_URL:-https://resume.liuxu.icu}
+        - VITE_SITE_URL=${VITE_SITE_URL:-https://your-domain.example}
     init: true
     ports:
       # Bound to loopback for Nginx/Caddy reverse proxy deployments.

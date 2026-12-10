@@ -94,17 +94,6 @@
 .landing-github-button > svg {
   flex-shrink: 0;
 }
-.landing-github-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: var(--lp-surface);
-  color: var(--lp-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
 .landing-icon-button {
   display: inline-flex;
   width: 38px;
@@ -585,11 +574,12 @@
   font-size: 12px;
   color: var(--lp-muted);
 }
+.landing-footer .landing-nav-shell > .landing-footer-meta,
 .landing-footer .landing-nav-shell > a:last-child {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 16px;
   font-size: 12px;
   color: var(--lp-muted);
 }
@@ -1000,44 +990,7 @@
 .demo-action-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid #e0e0e0; border-radius: 7px; background: #fff; color: #525252; font-size: 11px; font-weight: 500; }
 .demo-action-accept { border-color: #171717; background: #171717; color: #fff; box-shadow: 0 8px 16px -10px rgb(0 0 0 / 50%); animation: demo-pop 380ms 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 
-/* 语法检查：骨架闪光 + 删除线绘制 + 光标闪烁 */
-.demo-proofreading { padding: 26px; }
-.demo-proof-lines { display: grid; gap: 9px; margin-block: 23px; }
-.demo-proof-lines > span {
-  display: block;
-  width: 92%;
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #efefef 0%, #efefef 40%, #dedede 50%, #efefef 60%, #efefef 100%) 0 0 / 300% 100%;
-  animation: demo-shimmer 2.6s linear infinite;
-}
-.demo-proof-lines > span:last-child { width: 65%; animation-delay: 160ms; }
-.demo-proof-sentence { font-size: 14px; line-height: 2.2; color: #343434; }
-.demo-correction { display: inline-flex; gap: 7px; align-items: baseline; margin-inline: 4px; }
-.demo-correction del {
-  color: #999;
-  text-decoration: none;
-  background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 100% 1px;
-  animation: demo-strike 450ms 300ms ease-out both;
-}
-.demo-correction ins { position: relative; padding-inline: 5px; background: #efefef; border-bottom: 1px solid #444; text-decoration: none; animation: demo-correct 650ms 700ms both; }
-.demo-correction ins::after {
-  content: "";
-  position: absolute;
-  top: 18%;
-  right: -3px;
-  bottom: 18%;
-  width: 1px;
-  background: #171717;
-  opacity: 0;
-  animation: demo-caret 1s 1.3s step-end infinite;
-}
-.demo-correction-note { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding-top: 18px; border-top: 1px solid #eee; font-size: 11px; color: #6b6b6b; animation: demo-enter 420ms 1000ms ease both; }
-.demo-check { position: relative; display: grid; place-items: center; width: 23px; height: 23px; background: #202020; color: #fff; border-radius: 50%; animation: demo-pop 420ms 1150ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-.demo-check::after { content: ""; position: absolute; inset: 0; border: 1px solid #202020; border-radius: 50%; opacity: 0; animation: demo-ping 2s 1.6s ease-out infinite; }
-.demo-correction-pair { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: #303030; }
-
-/* 本地存储：文件落位 + 勾选弹出 + 状态呼吸 */
+/* 云端存储：文件落位 + 勾选弹出 + 状态呼吸 */
 .demo-device-label { display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 22px; font-size: 12px; color: #777; }
 .demo-archive { padding: 0 20px; background: #fff; border: 1px solid #e1e1e1; border-radius: 12px; box-shadow: 0 18px 32px -18px rgb(0 0 0 / 22%); }
 .demo-archive-heading { display: flex; align-items: center; gap: 9px; padding-block: 20px 17px; border-bottom: 1px solid #eee; font-size: 12px; }
@@ -1089,7 +1042,6 @@
 .landing-template-actions .landing-button { min-height: 46px; padding-inline: 25px; font-size: 14px; }
 @keyframes demo-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes demo-file-in { from { opacity: 0; transform: translateY(-9px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes demo-correct { from { opacity: 0; background: #d8d8d8; } to { opacity: 1; background: #efefef; } }
 @keyframes demo-scan { 0% { transform: translateX(-100%); } 55%, 100% { transform: translateX(100%); } }
 @keyframes demo-scan-y { 0% { transform: translateY(-100%); } 45%, 100% { transform: translateY(100%); } }
 @keyframes demo-grid-drift { to { background-position: 20px 20px; } }
@@ -1103,9 +1055,6 @@
 @keyframes demo-twinkle { 0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 50% { transform: scale(0.82) rotate(18deg); opacity: 0.55; } }
 @keyframes demo-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 @keyframes demo-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes demo-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
-@keyframes demo-strike { from { background-size: 0% 1px; } to { background-size: 100% 1px; } }
-@keyframes demo-caret { 0% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes demo-ping { 0% { opacity: 0.8; transform: scale(0.6); } 80%, 100% { opacity: 0; transform: scale(1.8); } }
 @keyframes demo-breathe { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.12); opacity: 1; } }
 @keyframes demo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
@@ -1117,14 +1066,14 @@
 }
 @media (max-width: 900px) and (min-width: 768px) {
   .feature-demo { padding: 20px 15px; }
-  .demo-proofreading, .demo-polished { padding: 19px; }
+  .demo-polished { padding: 19px; }
   .demo-format { grid-template-columns: 1fr; }
   .demo-format > svg { display: none; }
   .demo-format small { grid-column: 1; }
 }
 @media (max-width: 767px) {
   .feature-demo { padding: 28px 22px; min-height: 340px; border-radius: 12px; }
-  .demo-polished, .demo-proofreading { padding: 21px; }
+  .demo-polished { padding: 21px; }
   .demo-draft { padding-inline: 16px; }
   .demo-format { padding: 16px 12px; }
 }
@@ -1133,7 +1082,6 @@
   .demo-format { grid-template-columns: 1fr; }
   .demo-format > svg { display: none; }
   .demo-format small { grid-column: 1; }
-  .demo-correction-pair { width: 100%; margin-left: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

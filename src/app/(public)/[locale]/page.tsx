@@ -7,7 +7,6 @@ import FAQSection from "@/components/home/FAQSection";
 import CTASection from "@/components/home/CTASection";
 import Footer from "@/components/home/Footer";
 
-export const runtime = "edge";
 export default function LandingPage() {
   const locale = useLocale();
   return (

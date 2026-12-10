@@ -59,7 +59,11 @@ interface ResumeStore {
   retryCloudSync: () => Promise<void>;
   resetStore: () => void;
 
-  createResume: (templateId: string | null, isBlank?: boolean) => string;
+  createResume: (
+    templateId: string | null,
+    isBlank?: boolean,
+    options?: { themeColor?: string }
+  ) => string;
   deleteResume: (resume: ResumeData) => void;
   duplicateResume: (resumeId: string) => string;
   updateResume: (
@@ -824,7 +828,7 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     });
   },
 
-  createResume: (templateId = null, isBlank = false) => {
+  createResume: (templateId = null, isBlank = false, options) => {
     const locale =
       typeof document !== "undefined"
         ? document.cookie
@@ -843,20 +847,43 @@ export const useResumeStore = create<ResumeStore>((set, get) => ({
     }
 
     const id = generateUUID();
-    const template = templateId
+    const explicitTemplate = templateId
       ? DEFAULT_TEMPLATES.find((t) => t.id === templateId)
-      : DEFAULT_TEMPLATES[0];
+      : undefined;
+    const template = explicitTemplate ?? DEFAULT_TEMPLATES[0];
 
+    const now = new Date().toISOString();
     const newResume: ResumeData = {
-      ...initialResumeData,
+      ...structuredClone(initialResumeData),
       id,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
       templateId: template?.id,
       title: `${locale === "en" ? "New Resume" : "新建简历"} ${id.slice(
         0,
         6
       )}`,
+      globalSettings: explicitTemplate
+        ? {
+            ...initialResumeData.globalSettings,
+            themeColor:
+              options?.themeColor || explicitTemplate.colorScheme.primary,
+            sectionSpacing: explicitTemplate.spacing.sectionGap,
+            paragraphSpacing: explicitTemplate.spacing.itemGap,
+            pagePadding: explicitTemplate.spacing.contentPadding,
+          }
+        : options?.themeColor
+          ? {
+              ...initialResumeData.globalSettings,
+              themeColor: options.themeColor,
+            }
+          : { ...initialResumeData.globalSettings },
+      basic: explicitTemplate
+        ? {
+            ...initialResumeData.basic,
+            layout: explicitTemplate.basic.layout,
+          }
+        : { ...initialResumeData.basic },
     };
 
     set((state) => ({

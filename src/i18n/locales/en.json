@@ -3,9 +3,9 @@
     "editorLoading": "Preparing the editor. The first visit may take a moment…",
     "editorLoadFailed": "The editor could not load. Check your connection and try again.",
     "reloadEditor": "Reload editor",
-    "title": "Nam简历",
+    "title": "Nam Resume",
     "subtitle": "Cloud-Synced AI Resume Builder",
-    "description": "Nam简历 is a modern, cloud-synced AI resume platform with per-account data isolation, curated templates, AI writing assistance, and multi-format export.",
+    "description": "Nam Resume is a modern, cloud-synced AI resume platform with per-account data isolation, curated templates, AI writing assistance, and multi-format export.",
     "dashboard": "Dashboard",
     "edit": "Edit",
     "delete": "Delete",
@@ -20,7 +20,7 @@
   },
   "home": {
     "header": {
-      "title": "Nam简历",
+      "title": "Nam Resume",
       "startButton": "Workspace",
       "features": "Features",
       "pricing": "Pricing",
@@ -33,14 +33,14 @@
     "hero": {
       "badge": "Cloud Synced · Private Workspace",
       "title": "Craft Professional Resumes with Cloud Sync",
-      "subtitle": "Nam简历 pairs secure account-isolated cloud storage with AI writing assistance so you can create, sync, and export polished resumes from any device.",
+      "subtitle": "Nam Resume pairs secure account-isolated cloud storage with AI writing assistance so you can create, sync, and export polished resumes from any device.",
       "cta": "Create Account",
       "loginCta": "Sign In",
       "dashboardCta": "Open My Resumes",
       "secondary": "Browse Templates"
     },
     "features": {
-      "title": "Why Choose Nam简历?",
+      "title": "Why Choose Nam Resume?",
       "subtitle": "Account-isolated cloud persistence, AI polishing, and refined templates built for every career step",
       "ai": {
         "badge": "AI Assistant",
@@ -69,7 +69,8 @@
         "badge": "Real-time Preview",
         "title": "What You See Is What You Get",
         "item1": "Real-time preview of editing effects",
-        "item2": "Multiple export format support"
+        "item2": "Multiple export format support",
+        "description": "Edit and preview your resume side by side in real time. Choose from curated professional templates and export to PDF anytime."
       }
     },
     "news": {
@@ -77,12 +78,12 @@
       "content": "New AI Resume Enhancement Feature is Live"
     },
     "footer": {
-      "copyright": "© 2026 Nam简历. All rights reserved."
+      "copyright": "© 2026 Nam Resume. All rights reserved."
     },
     "changelog": "Changelog",
     "cta": {
       "title": "Take your next step with a great resume",
-      "description": "Create your Nam简历 account to safely sync and polish your resumes across any device.",
+      "description": "Create your Nam Resume account to safely sync and polish your resumes across any device.",
       "button": "Create Account",
       "loginButton": "Sign In",
       "dashboardButton": "Open Workspace"
@@ -91,12 +92,12 @@
       "title": "Frequently Asked Questions",
       "items": [
         {
-          "question": "Is Nam简历 free to use?",
-          "answer": "Creating an account, choosing professional templates, live editing, cloud syncing, and exporting resumes on Nam简历 are free for personal use."
+          "question": "Is Nam Resume free to use?",
+          "answer": "Creating an account, choosing professional templates, live editing, cloud syncing, and exporting resumes on Nam Resume are free for personal use."
         },
         {
           "question": "Is my resume data secure?",
-          "answer": "Nam简历 stores your resumes in a server database protected by JWT authentication and strict per-user isolation, so only your account can access or edit your data."
+          "answer": "Nam Resume stores your resumes in a server database protected by JWT authentication and strict per-user isolation, so only your account can access or edit your data."
         },
         {
           "question": "What export formats are supported?",
@@ -104,7 +105,7 @@
         },
         {
           "question": "How can I sync across devices?",
-          "answer": "Simply sign in with your Nam简历 account on any device or browser. All your resumes and formatting preferences sync automatically from the cloud."
+          "answer": "Simply sign in with your Nam Resume account on any device or browser. All your resumes and formatting preferences sync automatically from the cloud."
         },
         {
           "question": "How customizable is it?",
@@ -118,7 +119,7 @@
         "features": "Features",
         "templates": "Templates",
         "label": "Main navigation",
-        "home": "Nam简历 home",
+        "home": "Nam Resume home",
         "language": "切换到中文",
         "theme": "Change theme",
         "menu": "Open menu",
@@ -126,7 +127,7 @@
         "skip": "Skip to content"
       },
       "hero": {
-        "editorAlt": "Nam简历 workspace with content editing and a live resume preview",
+        "editorAlt": "Nam Resume workspace with content editing and a live resume preview",
         "free": "Cloud-synced across devices",
         "ai": "AI writing assistance",
         "local": "Isolated per account"
@@ -147,7 +148,7 @@
       },
       "footer": {
         "note": "Cloud-synced and tailored for every step of your career.",
-        "copyright": "© 2026 Nam简历"
+        "copyright": "© 2026 Nam Resume"
       },
       "illustrations": {
         "experience": "Experience",
@@ -205,7 +206,7 @@
   },
   "dashboard": {
     "sidebar": {
-      "appName": "Nam简历",
+      "appName": "Nam Resume",
       "resumes": "Resumes",
       "settings": "Settings",
       "templates": "Templates",
@@ -328,7 +329,7 @@
         "goToSettings": "Go to Settings"
       },
       "deleteConfirmTitle": "Confirm Delete Resume?",
-      "deleteConfirmDescription": "This action cannot be undone. This will permanently delete this resume and remove the data from your device.",
+      "deleteConfirmDescription": "This action cannot be undone. This will permanently delete this resume from your cloud account.",
       "createDialog": {
         "title": "Create New Resume",
         "description": "Start a new resume from a blank template",
@@ -416,7 +417,7 @@
         },
         "gemini": {
           "title": "Gemini",
-          "description": "Supports polish, grammar check, and PDF image resume import. Recommended model: gemini-flash-latest",
+          "description": "Supports AI polish, AI assistant, and PDF image resume import. Recommended model: gemini-flash-latest",
           "apiKey": "Gemini API Key",
           "modelId": "Gemini Model ID"
         },
@@ -682,7 +683,9 @@
             "callbackFailed": "Sign-in could not be completed",
             "returnToSettings": "Return to AI settings"
           }
-        }
+        },
+        "catalogDescription": "Configure one API key per provider, use built-in models or fetch more from the provider, then assign them to writing (polish, AI assistant & Markdown import) and PDF parsing.",
+        "textDescription": "Polish · AI assistant · Markdown import"
       }
     },
     "templates": {
@@ -738,7 +741,7 @@
       "printDesc": "Save via system print dialog. Use as a fallback or for custom margins.",
       "jsonDesc": "Export your resume data as JSON to backup or transfer between devices.",
       "markdownDesc": "Convert to plain Markdown text for easy sharing with AI models.",
-      "privacyNotice": "Nam简历 stores your resumes in an account-isolated cloud workspace accessible only after you sign in."
+      "privacyNotice": "Nam Resume stores your resumes in an account-isolated cloud workspace accessible only after you sign in."
     },
     "button": {
       "export": "Export",
@@ -832,11 +835,11 @@
     }
   },
   "auth": {
-    "brandName": "Nam简历",
+    "brandName": "Nam Resume",
     "backToHome": "Back to Home",
-    "loginTitle": "Sign in to Nam简历",
+    "loginTitle": "Sign in to Nam Resume",
     "loginSubtitle": "Sign in to access and sync your cloud resumes from any device",
-    "registerTitle": "Create your Nam简历 account",
+    "registerTitle": "Create your Nam Resume account",
     "registerSubtitle": "Register to store and manage your resumes in a private cloud workspace",
     "username": "Username",
     "usernamePlaceholder": "3-24 letters, numbers, _ or -",
@@ -881,7 +884,8 @@
       "invalidCredentials": "Invalid username or password",
       "tooManyRequests": "Too many requests. Please try again later.",
       "networkError": "Network error. Please try again.",
-      "unknown": "Something went wrong. Please try again."
+      "unknown": "Something went wrong. Please try again.",
+      "passwordTooLong": "Password must be at most 72 characters"
     }
   },
   "workbench": {
@@ -988,7 +992,10 @@
         "show": "Show",
         "hide": "Hide"
       },
-      "githubContributions": "GitHub Contributions"
+      "githubContributions": "GitHub Contributions",
+      "layoutLeft": "Left",
+      "layoutCenter": "Center",
+      "layoutRight": "Right"
     },
     "experiencePanel": {
       "title": "Work Experience",
@@ -1037,14 +1044,16 @@
         "name": "Personal Project",
         "description": "Project Description",
         "role": "Responsibilities",
-        "date": "2023.01 - 2023.06"
+        "date": "2023.01 - 2023.06",
+        "technologies": "Tech Stack"
       },
       "placeholders": {
         "name": "Project Name",
         "description": "Briefly describe project background and goals",
         "role": "Your role and responsibilities in the project",
         "date": "Project time range",
-        "link": "Project link "
+        "link": "Project link ",
+        "technologies": "Technologies and tools used"
       }
     },
     "projectItem": {
@@ -1404,7 +1413,10 @@
       "urlPlaceholder": "Enter image link",
       "invalidUrl": "Invalid image URL or inaccessible, please try another image link",
       "timeout": "Loading timeout",
-      "loadError": "Failed to load image"
+      "loadError": "Failed to load image",
+      "error": "Failed to upload image. Please try again.",
+      "applyUrl": "Apply Link",
+      "loading": "Loading..."
     },
     "config": {
       "aspectRatio": "Aspect Ratio",
@@ -1582,7 +1594,7 @@
   },
   "faqDialog": {
     "title": "Frequently Asked Questions (FAQ)",
-    "description": "Common tips and solutions for the Nam简历 workbench.",
+    "description": "Common tips and solutions for the Nam Resume workbench.",
     "items": {
       "ai-assistant": {
         "question": "How do I get the most out of the AI Assistant?",
@@ -1594,7 +1606,7 @@
       },
       "export-failure": {
         "question": "What if export fails or style is broken?",
-        "answer": "1. We recommend using Google Chrome (https://www.google.cn/intl/zh-CN/chrome/) for best compatibility.\n2. If it still fails, try in 'Incognito Mode' to exclude extension interference.\n3. Alternatively, click 'PDF (Backup)' in the export menu and select 'Save as PDF' in the print dialog."
+        "answer": "1. We recommend using Google Chrome (https://www.google.com/chrome/) for best compatibility.\n2. If it still fails, try in 'Incognito Mode' to exclude extension interference.\n3. Alternatively, click 'PDF (Backup)' in the export menu and select 'Save as PDF' in the print dialog."
       },
       "export-methods": {
         "question": "Which export format should I use?",

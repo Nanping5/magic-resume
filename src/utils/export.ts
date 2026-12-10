@@ -23,7 +23,9 @@ const downloadBlob = (blob: Blob, fileName: string) => {
   link.href = url;
   link.download = fileName;
   link.click();
-  window.URL.revokeObjectURL(url);
+  window.setTimeout(() => {
+    window.URL.revokeObjectURL(url);
+  }, 1000);
 };
 
 const downloadTextFile = (content: string, fileName: string, mimeType: string) => {

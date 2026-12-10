@@ -1,4 +1,4 @@
-import { DEFAULT_FIELD_ORDER } from "./constants";
+import { DEFAULT_FIELD_ORDER, DEFAULT_FIELD_ORDER_EN } from "./constants";
 import { DEFAULT_AVATAR } from "@/lib/resumePhoto";
 import { GlobalSettings, DEFAULT_CONFIG, ResumeData } from "../types/resume";
 const initialGlobalSettings: GlobalSettings = {
@@ -184,7 +184,7 @@ export const initialResumeStateEn = {
     phone: "555-123-4567",
     location: "San Francisco, CA",
     birthDate: "",
-    fieldOrder: DEFAULT_FIELD_ORDER,
+    fieldOrder: DEFAULT_FIELD_ORDER_EN,
     icons: {
       email: "Mail",
       phone: "Phone",

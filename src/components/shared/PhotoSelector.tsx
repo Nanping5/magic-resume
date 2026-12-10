@@ -4,7 +4,7 @@ import { Settings2, Image, EyeOff, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useResumeStore } from "@/store/useResumeStore";
-import { BasicInfo, PhotoConfig } from "@/types/resume";
+import { DEFAULT_CONFIG, PhotoConfig } from "@/types/resume";
 import { useTranslations } from "@/i18n/compat/client";
 
 const PhotoConfigDrawer = React.lazy(() => import("./PhotoConfigDrawer"));
@@ -60,6 +60,7 @@ const PhotoSelector: React.FC<Props> = ({ className }) => {
             onClick={() => {
               updateBasicInfo({
                 photoConfig: {
+                  ...DEFAULT_CONFIG,
                   ...photoConfig,
                   visible: !(photoConfig?.visible ?? true),
                 },

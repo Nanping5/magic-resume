@@ -4,7 +4,7 @@ import { locales } from "@/i18n/config";
 export const Route = createFileRoute("/$locale")({
   beforeLoad: ({ params }) => {
     if (!locales.includes(params.locale as (typeof locales)[number])) {
-      notFound();
+      throw notFound();
     }
   },
   component: LocaleLayout,

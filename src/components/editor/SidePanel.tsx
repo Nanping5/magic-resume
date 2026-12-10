@@ -1,5 +1,5 @@
 import SectionIcon from "@/components/shared/SectionIcon";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import { Layout, Type, SpaceIcon, Palette, Zap } from "lucide-react";
 import debounce from "lodash/debounce";
@@ -153,8 +153,14 @@ export function SidePanel({
       debounce((value: string) => {
         setThemeColor(value);
       }, 100),
-    []
+    [setThemeColor]
   );
+
+  useEffect(() => {
+    return () => {
+      debouncedSetColor.cancel();
+    };
+  }, [debouncedSetColor]);
 
   const generateCustomSectionId = (
     menuSections: MenuSection[],
@@ -189,7 +195,7 @@ export function SidePanel({
   return (
     <motion.div
       className={cn(
-        "w-[80]  overflow-y-auto",
+        "w-full overflow-y-auto",
         "bg-background border-border"
       )}
       initial={{ x: -100, opacity: 0 }}

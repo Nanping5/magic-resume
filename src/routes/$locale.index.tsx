@@ -77,7 +77,7 @@ function LocaleLandingPage() {
   const { locale } = Route.useParams();
 
   if (!locales.includes(locale as (typeof locales)[number])) {
-    notFound();
+    throw notFound();
   }
 
   return <LandingPage />;

@@ -270,29 +270,9 @@ const TemplatesPage = () => {
   const createResume = useResumeStore((state) => state.createResume);
   const [previewTemplate, setPreviewTemplate] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState<string>(PRESET_COLORS[0].value);
-  const autoPlayRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    let currentIndex = 0;
-    autoPlayRef.current = setInterval(() => {
-      currentIndex = (currentIndex + 1) % PRESET_COLORS.length;
-      setSelectedColor(PRESET_COLORS[currentIndex].value);
-    }, 3000);
-
-    return () => {
-      if (autoPlayRef.current) {
-        clearInterval(autoPlayRef.current);
-        autoPlayRef.current = null;
-      }
-    };
-  }, []);
 
   const handleColorSelect = (value: string) => {
     setSelectedColor(value);
-    if (autoPlayRef.current) {
-      clearInterval(autoPlayRef.current);
-      autoPlayRef.current = null;
-    }
   };
 
   const baseData = locale === "en" ? initialResumeStateEn : initialResumeState;
@@ -304,25 +284,9 @@ const TemplatesPage = () => {
     const template = DEFAULT_TEMPLATES.find((entry) => entry.id === templateId);
     if (!template) return;
 
-    const resumeId = createResume(templateId);
-    const { resumes, updateResume } = useResumeStore.getState();
-    const resume = resumes[resumeId];
-
-    if (resume) {
-      updateResume(resumeId, {
-        globalSettings: {
-          ...resume.globalSettings,
-          themeColor: selectedColor || template.colorScheme.primary,
-          sectionSpacing: template.spacing.sectionGap,
-          paragraphSpacing: template.spacing.itemGap,
-          pagePadding: template.spacing.contentPadding,
-        },
-        basic: {
-          ...resume.basic,
-          layout: template.basic.layout,
-        },
-      });
-    }
+    const resumeId = createResume(templateId, false, {
+      themeColor: selectedColor || template.colorScheme.primary,
+    });
 
     router.push({ to: "/app/workbench/$id", params: { id: resumeId } });
   };
@@ -426,7 +390,5 @@ const TemplatesPage = () => {
     </div>
   );
 };
-
-export const runtime = "edge";
 
 export default TemplatesPage;

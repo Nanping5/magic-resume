@@ -163,6 +163,9 @@ const PreviewDock = ({
     <>
       <div
         aria-hidden={isAssistantOpen}
+        ref={(el) => {
+          if (el) el.inert = isAssistantOpen;
+        }}
         className={cn(
           "hidden md:flex flex-col items-center fixed top-1/2 right-3 transform -translate-y-1/2 z-[40] transition-all duration-200",
           isAssistantOpen && "opacity-0 pointer-events-none translate-x-3"
@@ -235,7 +238,10 @@ const PreviewDock = ({
               <DockIcon>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <div
+                    <button
+                      type="button"
+                      aria-label={t("autoOnePage.tooltip")}
+                      aria-pressed={autoOnePage}
                       className={cn(
                         "flex cursor-pointer h-[30px] w-[30px] items-center justify-center rounded-sm",
                         "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
@@ -256,7 +262,7 @@ const PreviewDock = ({
                       }}
                     >
                       <FileText className="h-4 w-4" />
-                    </div>
+                    </button>
                   </TooltipTrigger>
                   <TooltipContent side="left" sideOffset={10}>
                     <p>{t("autoOnePage.tooltip")}</p>
@@ -268,6 +274,8 @@ const PreviewDock = ({
                   <PdfExport>
                     <TooltipTrigger asChild>
                       <button
+                        type="button"
+                        aria-label={t("export.tooltip")}
                         className={cn(
                           "flex cursor-pointer h-7 w-7 items-center justify-center rounded-lg",
                           "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
@@ -289,6 +297,7 @@ const PreviewDock = ({
                     <button
                       type="button"
                       disabled={isCopying}
+                      aria-label={t("copyResume.tooltip")}
                       className={cn(
                         "flex cursor-pointer h-7 w-7 items-center justify-center rounded-lg",
                         "hover:bg-gray-100/50 dark:hover:bg-secondary/50",
@@ -351,6 +360,11 @@ const PreviewDock = ({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
+                        aria-label={
+                          sidePanelCollapsed
+                            ? t("sidePanel.expand")
+                            : t("sidePanel.collapse")
+                        }
                         onClick={() => {
                           if (showSidebarGuide) handleDismissSidebarGuide();
                           toggleSidePanel();
@@ -390,6 +404,12 @@ const PreviewDock = ({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
+                      type="button"
+                      aria-label={
+                        editPanelCollapsed
+                          ? t("editPanel.expand")
+                          : t("editPanel.collapse")
+                      }
                       onClick={toggleEditPanel}
                       className={cn(
                         "flex h-[30px] w-[30px] items-center justify-center rounded-sm transition-all",
@@ -416,6 +436,12 @@ const PreviewDock = ({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
+                      type="button"
+                      aria-label={
+                        previewPanelCollapsed
+                          ? t("previewPanel.expand")
+                          : t("previewPanel.collapse")
+                      }
                       onClick={togglePreviewPanel}
                       className={cn(
                         "flex h-[30px] w-[30px] items-center justify-center rounded-sm transition-all",
@@ -443,7 +469,9 @@ const PreviewDock = ({
               <DockIcon>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <div
+                    <button
+                      type="button"
+                      aria-label={t("backToDashboard")}
                       className={cn(
                         "flex cursor-pointer h-7 w-7 items-center justify-center rounded-lg",
                         "hover:bg-gray-100/50 dark:hover:bg-secondary/50"
@@ -451,7 +479,7 @@ const PreviewDock = ({
                       onClick={() => router.push("/app/dashboard/resumes")}
                     >
                       <Home className="h-4 w-4" />
-                    </div>
+                    </button>
                   </TooltipTrigger>
                   <TooltipContent side="left" sideOffset={10}>
                     <p>{t("backToDashboard")}</p>

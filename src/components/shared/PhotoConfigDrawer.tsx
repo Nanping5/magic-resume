@@ -51,21 +51,47 @@ const PhotoConfigDrawer: React.FC<Props> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(getResumePhotoSrc(photo));
   const [isDragging, setIsDragging] = useState(false);
-  const [imageUrl, setImageUrl] = useState(photo || "");
-  const drawerContentRef = useRef<HTMLInputElement>(null);
+  const [imageUrl, setImageUrl] = useState("");
+  const [isLoadingUrl, setIsLoadingUrl] = useState(false);
+  const drawerContentRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+  const imageRevisionRef = useRef(0);
+  const pendingRequestRef = useRef<AbortController | null>(null);
   const [config, setConfig] = useState<PhotoConfig>(
     initialConfig || DEFAULT_CONFIG
   );
+  const latestRef = useRef({ onPhotoChange, config });
+  latestRef.current = { onPhotoChange, config };
   const isMobile = useIsMobile();
 
+  useEffect(() => () => {
+    imageRevisionRef.current += 1;
+    pendingRequestRef.current?.abort();
+    pendingRequestRef.current = null;
+  }, []);
+
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setConfig(initialConfig || DEFAULT_CONFIG);
       const resolvedPhoto = getResumePhotoSrc(photo);
       setPreviewUrl(resolvedPhoto === "" ? "" : resolvedPhoto || DEFAULT_AVATAR);
-      setImageUrl(resolvedPhoto === DEFAULT_AVATAR ? "" : photo || "");
+      setImageUrl(
+        photo && !photo.startsWith("data:") && resolvedPhoto !== DEFAULT_AVATAR
+          ? photo
+          : ""
+      );
+      setIsLoadingUrl(false);
     }
+    if (!isOpen) {
+      imageRevisionRef.current += 1;
+      pendingRequestRef.current?.abort();
+      pendingRequestRef.current = null;
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialConfig, photo]);
 
+  useEffect(() => {
+    if (!isOpen) return;
     const handleClick = (e: MouseEvent) => {
       if (!drawerContentRef.current?.contains(e.target as Node)) {
         onClose();
@@ -76,15 +102,16 @@ const PhotoConfigDrawer: React.FC<Props> = ({
     return () => {
       document.removeEventListener("mousedown", handleClick);
     };
-  }, [isOpen, initialConfig, photo]);
-
-
+  }, [isOpen, onClose]);
 
   const handleFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
       toast.error(t("upload.typeLimit"));
       return;
     }
+
+    const revision = ++imageRevisionRef.current;
+    pendingRequestRef.current?.abort();
 
     try {
       let imageData: string;
@@ -101,14 +128,10 @@ const PhotoConfigDrawer: React.FC<Props> = ({
               imageData = await compressImage(file, 400, 400, 0.4);
             }
           }
-
-          console.log(
-            `原始图片大小: ${(file.size / 1024).toFixed(2)}KB, 压缩后大小: ${(
-              estimateBase64Size(imageData) / 1024
-            ).toFixed(2)}KB`
-          );
-        } catch (error) {
-          toast.error(t("upload.sizeLimit"));
+        } catch {
+          if (revision === imageRevisionRef.current) {
+            toast.error(t("upload.sizeLimit"));
+          }
           return;
         }
       } else {
@@ -116,89 +139,83 @@ const PhotoConfigDrawer: React.FC<Props> = ({
         imageData = await compressImage(file, 1200, 1200, 0.8);
       }
 
+      if (revision !== imageRevisionRef.current) return;
       setPreviewUrl(imageData);
-      setImageUrl(imageData);
+      setImageUrl("");
       updateBasicInfo({
         photo: imageData,
       });
-    } catch (error) {
-      toast.error(t("upload.error"));
+      latestRef.current.onPhotoChange(imageData, latestRef.current.config);
+    } catch {
+      if (revision === imageRevisionRef.current) {
+        toast.error(t("upload.error"));
+      }
     }
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (file) {
-      handleFile(file);
+      void handleFile(file);
     }
   };
 
-  const handleUrlChange = async (e: string) => {
-    const url = e.trim();
-    setImageUrl(url);
-    if (!url) {
-      handleRemovePhoto();
-      return;
-    }
+  const handleApplyUrl = async () => {
+    const url = imageUrl.trim();
+    if (!url) return;
+
+    const revision = ++imageRevisionRef.current;
+    pendingRequestRef.current?.abort();
+    const controller = new AbortController();
+    pendingRequestRef.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 10000);
 
     try {
+      setIsLoadingUrl(true);
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("Invalid URL protocol");
+      }
+
       const proxyUrl = `/api/proxy/image?url=${encodeURIComponent(url)}`;
-
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-
-      // 检查图片大小
-      const checkImageSize = () => {
-        return new Promise<void>((resolve, reject) => {
-          fetch(proxyUrl, { method: "HEAD" })
-            .then((response) => {
-              const contentLength = response.headers.get("content-length");
-              if (contentLength) {
-                const size = parseInt(contentLength, 10);
-                if (size > 2 * 1024 * 1024) {
-                  reject(new Error(t("upload.sizeLimit")));
-                }
-              }
-              resolve();
-            })
-            .catch(() => {
-              // 如果无法获取大小，则继续尝试加载图片
-              resolve();
-            });
-        });
-      };
-
-      // 先检查图片大小
-      await checkImageSize();
-
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          reject(new Error(t("upload.timeout")));
-        }, 10000);
-
-        img.onload = () => {
-          clearTimeout(timer);
-          resolve(undefined);
-        };
-        img.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error(t("upload.loadError")));
-        };
-        img.src = proxyUrl;
+      const response = await fetch(proxyUrl, {
+        method: "GET",
+        credentials: "same-origin",
+        signal: controller.signal,
       });
+      if (!response.ok) {
+        throw new Error(`Image proxy returned ${response.status}`);
+      }
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) {
+        throw new Error("Response is not an image");
+      }
+      const file = new File([blob], "avatar", { type: blob.type });
+      let imageData = await compressImage(file, 800, 800, 0.8);
+      if (estimateBase64Size(imageData) > 2 * 1024 * 1024) {
+        imageData = await compressImage(file, 600, 600, 0.6);
+      }
 
-      setPreviewUrl(proxyUrl);
+      if (revision !== imageRevisionRef.current) return;
+      setPreviewUrl(imageData);
+      setImageUrl("");
       updateBasicInfo({
-        photo: url,
+        photo: imageData,
       });
-      onPhotoChange(url, config);
-    } catch (error) {
-      toast.error(
-        t("upload.invalidUrl", {
-          defaultMessage: "图片链接无效或无法访问，请尝试使用其他图片链接",
-        })
-      );
-      handleRemovePhoto();
+      latestRef.current.onPhotoChange(imageData, latestRef.current.config);
+    } catch {
+      if (revision === imageRevisionRef.current) {
+        toast.error(t("upload.invalidUrl"));
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if (pendingRequestRef.current === controller) {
+        pendingRequestRef.current = null;
+      }
+      if (revision === imageRevisionRef.current) {
+        setIsLoadingUrl(false);
+      }
     }
   };
 
@@ -301,7 +318,6 @@ const PhotoConfigDrawer: React.FC<Props> = ({
   };
 
   const handleSave = () => {
-    onPhotoChange(previewUrl, config);
     onClose();
   };
   return (
@@ -396,13 +412,22 @@ const PhotoConfigDrawer: React.FC<Props> = ({
               <h3 className="text-sm font-medium">{t("upload.title")}</h3>
               <Textarea
                 value={imageUrl}
-                onChange={(e) => handleUrlChange(e.target.value)}
+                onChange={(e) => setImageUrl(e.target.value)}
                 placeholder={t("upload.urlPlaceholder")}
                 className={cn(
                   "h-9",
                   "dark:bg-secondary dark:border-input"
                 )}
               />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleApplyUrl()}
+                disabled={isLoadingUrl || !imageUrl.trim()}
+              >
+                {t(isLoadingUrl ? "upload.loading" : "upload.applyUrl")}
+              </Button>
             </div>
 
             <div className="space-y-4">

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslations } from "@/i18n/compat/client";
 import {
   ArrowLeft,
@@ -65,6 +65,22 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
   const t = useTranslations();
   const undoLabel = t("richEditor.undo");
   const redoLabel = t("richEditor.redo");
+  const untitledLabel = t("dashboard.resumes.untitled");
+  const [titleDraft, setTitleDraft] = useState(resumeTitle ?? "");
+
+  useEffect(() => {
+    setTitleDraft(resumeTitle ?? "");
+  }, [resumeId, resumeTitle]);
+
+  const commitTitleDraft = () => {
+    const nextTitle = titleDraft.trim() || untitledLabel;
+    if (nextTitle !== titleDraft) {
+      setTitleDraft(nextTitle);
+    }
+    if (nextTitle !== (resumeTitle ?? "")) {
+      updateResumeTitle(nextTitle);
+    }
+  };
 
   const syncStatus = useResumeStore((state) => state.syncStatus);
   const syncError = useResumeStore((state) => state.syncError);
@@ -149,13 +165,17 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
 
             <div className="relative flex min-w-0 flex-1 max-w-[200px] sm:max-w-[260px] items-center group">
               <Input
-                key={resumeId || "resume-title"}
-                defaultValue={resumeTitle || ""}
-                onBlur={(e) => {
-                  updateResumeTitle(e.target.value || "未命名简历");
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitleDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
                 }}
                 className="h-8 w-full min-w-0 bg-muted/30 border-transparent hover:bg-muted/60 focus:bg-background transition-colors px-2 py-1 pr-6 text-xs sm:text-sm shadow-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:border-border rounded-md font-medium text-foreground/90 hover:text-foreground"
-                placeholder="简历名称"
+                placeholder={untitledLabel}
+                aria-label={untitledLabel}
               />
               <Edit2 className="w-3 h-3 absolute right-2 text-muted-foreground/40 pointer-events-none" />
             </div>
@@ -220,11 +240,6 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
             >
               <Redo2 className="h-4 w-4" />
             </Button>
-            {(isAssistantOpen || pendingSuggestionsCount > 0) && (
-              <React.Suspense fallback={null}>
-                <LazyAIAssistantWindow />
-              </React.Suspense>
-            )}
             <PdfExport compact />
           </div>
         </div>
@@ -246,13 +261,17 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
 
             <div className="relative hidden md:flex items-center group">
               <Input
-                key={resumeId || "resume-title"}
-                defaultValue={resumeTitle || ""}
-                onBlur={(e) => {
-                  updateResumeTitle(e.target.value || "未命名简历");
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitleDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
                 }}
                 className="w-56 text-sm h-8 bg-muted/30 border-transparent hover:bg-muted/60 focus:bg-background transition-colors px-2.5 py-1 pr-8 shadow-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:border-border rounded-md font-medium text-foreground/90 hover:text-foreground"
-                placeholder="简历名称"
+                placeholder={untitledLabel}
+                aria-label={untitledLabel}
               />
               <Edit2 className="w-3.5 h-3.5 absolute right-2.5 text-muted-foreground/40 pointer-events-none transition-colors group-hover:text-muted-foreground/80" />
             </div>
@@ -340,11 +359,6 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
                 </Tooltip>
               </TooltipProvider>
             </div>
-            {(isAssistantOpen || pendingSuggestionsCount > 0) && (
-              <React.Suspense fallback={null}>
-                <LazyAIAssistantWindow />
-              </React.Suspense>
-            )}
             {pendingSuggestionsCount > 0 && !isAssistantOpen && (
               <button
                 type="button"
@@ -363,6 +377,11 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
             </div>
           </div>
         </div>
+      )}
+      {(isAssistantOpen || pendingSuggestionsCount > 0) && (
+        <React.Suspense fallback={null}>
+          <LazyAIAssistantWindow />
+        </React.Suspense>
       )}
     </motion.header>
   );

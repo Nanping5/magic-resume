@@ -131,12 +131,15 @@ export function htmlToPlainText(html: string | undefined | null): string {
     /<a\b[^>]*\bhref=(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
     (_full, dq: string | undefined, sq: string | undefined, inner: string) => {
       const safeHref = sanitizeLinkUrl(dq ?? sq ?? "");
-      const innerText = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""))
-        .replace(/\s+/g, " ")
-        .trim();
-      if (!safeHref) return innerText;
-      if (!innerText || innerText === safeHref) return safeHref;
-      return `[${innerText}](${safeHref})`;
+      // Keep HTML entities encoded until the single decodeHtmlEntities pass after tag stripping,
+      // so entity-encoded angle brackets like `vector&lt;int&gt;` are never stripped as tags
+      // or double-decoded.
+      const strippedInner = inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      const decodedInner = decodeHtmlEntities(strippedInner).replace(/\s+/g, " ").trim();
+      if (!safeHref) return strippedInner;
+      const escapedHref = escapeHtml(safeHref);
+      if (!decodedInner || decodedInner === safeHref) return escapedHref;
+      return `[${strippedInner}](${escapedHref})`;
     }
   );
 

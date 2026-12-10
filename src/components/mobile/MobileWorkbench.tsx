@@ -51,6 +51,7 @@ export function MobileWorkbench() {
       state.result?.suggestions.filter((s) => s.status === "pending").length ?? 0
   );
   const toggleAssistant = useAIAssistantStore((state) => state.toggleAssistant);
+  const closeAssistant = useAIAssistantStore((state) => state.closeAssistant);
   const basicSectionTitle =
     menuSections?.find((s) => s.id === "basic")?.title || "基本信息";
 
@@ -59,17 +60,29 @@ export function MobileWorkbench() {
       const customEvent = event as CustomEvent<{ open?: boolean }>;
       setExportPreviewNeeded(Boolean(customEvent.detail?.open));
     };
+    const handleEnsureEditPanelOpen = () => {
+      setActiveTab("content");
+      closeAssistant();
+    };
     window.addEventListener(
       "resume-export-dialog-change",
       handleExportDialogChange
+    );
+    document.addEventListener(
+      "ensure-edit-panel-open",
+      handleEnsureEditPanelOpen
     );
     return () => {
       window.removeEventListener(
         "resume-export-dialog-change",
         handleExportDialogChange
       );
+      document.removeEventListener(
+        "ensure-edit-panel-open",
+        handleEnsureEditPanelOpen
+      );
     };
-  }, []);
+  }, [closeAssistant]);
 
   // 渲染底部导航项
   const renderNavItem = (tab: TabType, icon: React.ReactNode, label: string) => (
@@ -245,7 +258,13 @@ export function MobileWorkbench() {
           )}
         </AnimatePresence>
         {activeTab !== "preview" && exportPreviewNeeded && (
-          <div className="hidden" aria-hidden="true">
+          <div
+            className="fixed -left-[10000px] top-0 w-[210mm] opacity-0 pointer-events-none"
+            aria-hidden="true"
+            ref={(el) => {
+              if (el) el.inert = true;
+            }}
+          >
             <PreviewPanel
               sidePanelCollapsed={true}
               editPanelCollapsed={true}
@@ -267,7 +286,7 @@ export function MobileWorkbench() {
           <button
             type="button"
             onClick={toggleAssistant}
-            aria-label={t("tooltip")}
+            aria-label={tDock("aiAssistant.tooltip")}
             className={cn(
               "relative flex flex-1 flex-col items-center justify-center px-2 py-1 [@media(min-height:500px)]:px-4 [@media(min-height:500px)]:py-2 transition-colors",
               isAssistantOpen

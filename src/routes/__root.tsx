@@ -101,6 +101,7 @@ function RootComponent() {
         <link rel="icon" type="image/png" sizes="512x512" href="/icon.png?v=3" />
         <link rel="shortcut icon" href="/favicon.ico?v=3" />
         <link rel="apple-touch-icon" href="/icon.png?v=3" />
+        <link rel="manifest" href="/manifest.webmanifest" />
       </head>
       <body>
         <NextIntlClientProvider

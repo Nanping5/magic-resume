@@ -1,6 +1,18 @@
+export const A4_WIDTH_PX = (210 * 96) / 25.4;
 export const A4_HEIGHT_PX = 297 * 96 / 25.4;
 export const RESUME_CONTENT_SELECTOR = "[data-resume-content]";
 export const MIN_RESUME_SCALE = 0.9;
+const MIN_VALID_EXPORT_WIDTH_PX = 200;
+
+export function resolveExportContainerWidthPx(computedWidth: string | null | undefined): number {
+  if (typeof computedWidth === "string" && computedWidth.trim().endsWith("px")) {
+    const parsed = parseFloat(computedWidth);
+    if (Number.isFinite(parsed) && parsed > MIN_VALID_EXPORT_WIDTH_PX) {
+      return parsed;
+    }
+  }
+  return A4_WIDTH_PX;
+}
 // Leave room for subpixel border/font rounding when a different Chromium
 // instance lays out the exported document. Keep physical page guides unchanged.
 export const AUTO_ONE_PAGE_SAFETY_PX = 2;
@@ -28,7 +40,7 @@ export function createResumeMeasurement(element: HTMLElement): HTMLElement {
     position: "fixed",
     left: "-10000px",
     top: "0",
-    width: getComputedStyle(element).width,
+    width: `${resolveExportContainerWidthPx(getComputedStyle(element).width)}px`,
     visibility: "hidden",
     pointerEvents: "none",
   });
@@ -44,7 +56,7 @@ export function syncResumeMeasurement(
   element: HTMLElement,
   measurement: HTMLElement,
 ): HTMLElement {
-  measurement.style.width = getComputedStyle(element).width;
+  measurement.style.width = `${resolveExportContainerWidthPx(getComputedStyle(element).width)}px`;
   measurement.style.padding = element.style.padding;
   measurement.style.fontFamily = element.style.fontFamily;
   const displayedContent = element.querySelector<HTMLElement>(RESUME_CONTENT_SELECTOR);
@@ -133,13 +145,17 @@ export function cloneResumeForExport(element: HTMLElement, usePageMargins = fals
 
   // 固定未缩放的容器宽度，让百分比内层继续使用与预览相同的计算基准。
   const style = getComputedStyle(element);
-  const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const resolvedWidth = resolveExportContainerWidthPx(style.width);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+  const padding = paddingLeft + paddingRight;
   const measurement = createResumeMeasurement(element);
   try {
     const measuredContent = measurement.querySelector<HTMLElement>(RESUME_CONTENT_SELECTOR)!;
     const layout = measureResumeLayout(
       measuredContent,
-      parseFloat(style.paddingTop),
+      paddingTop,
       element.dataset.autoOnePage === "true",
     );
     clonedContent.style.zoom = String(layout.scaleFactor);
@@ -147,7 +163,7 @@ export function cloneResumeForExport(element: HTMLElement, usePageMargins = fals
   } finally {
     measurement.remove();
   }
-  clone.style.width = `${parseFloat(style.width) - (usePageMargins ? padding : 0)}px`;
+  clone.style.width = `${resolvedWidth - (usePageMargins ? padding : 0)}px`;
   if (usePageMargins) clone.style.padding = "0";
   clone.querySelectorAll(".page-break-line").forEach((line) => line.remove());
   return clone;
