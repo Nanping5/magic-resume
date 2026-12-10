@@ -1,3 +1,5 @@
+import { sanitizeRichTextHtml } from "./html-sanitizer";
+
 const HTML_TAG_REGEX = /<\/?[a-z][\s\S]*>/i;
 const EMPTY_PARAGRAPH_REGEX = /<p>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>/gi;
 const HTML_BREAK_REGEX = /<br\s*\/?>/gi;
@@ -109,6 +111,8 @@ export const normalizeRichTextContent = (content?: string) => {
 
   if (!HTML_TAG_REGEX.test(content)) {
     normalized = escapeHtml(content).replace(/\r\n|\r|\n/g, "<br />");
+  } else {
+    normalized = sanitizeRichTextHtml(content);
   }
 
   return decorateRichTextAnchors(

@@ -29,7 +29,7 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodeapp
 RUN sed -i -E 's#https://[^/]*alpinelinux\.org#https://mirrors.aliyun.com/alpine#g' /etc/apk/repositories \
-    && apk add --no-cache chromium fontconfig font-dejavu font-noto-cjk
+    && apk add --no-cache tini chromium fontconfig font-dejavu font-noto-cjk
 RUN mkdir -p /app/data && chown -R nodeapp:nodejs /app/data
 
 COPY --from=builder /app/node_modules ./node_modules
@@ -47,4 +47,5 @@ ENV DATABASE_PATH=/app/data/nam-resume.db
 
 VOLUME ["/app/data"]
 
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "server.mjs"]

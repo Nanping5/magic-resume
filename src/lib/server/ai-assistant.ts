@@ -25,7 +25,7 @@ import {
   readAIOutput,
   validateAIConnection,
 } from "./ai-provider";
-import { readLimitedJson } from "./ai-request";
+import { readBoundedResponseJson, readLimitedJson } from "./ai-request";
 import { authenticateRequest } from "./auth";
 import {
   buildAssistantSystemPrompt,
@@ -306,7 +306,14 @@ export async function handleAIAssistantRequest(
 
     let response: Response;
     try {
-      response = await fetchAI(connection, generationInput, signal, fetcher);
+      response = await fetchAI(
+        connection,
+        generationInput,
+        signal,
+        fetcher,
+        false,
+        isOfficial ? { allowPrivate: true } : undefined
+      );
     } catch (error) {
       if (quotaStatus && authUserId && !usageSettled) {
         releaseOfficialAIQuotaReservation(
@@ -321,7 +328,7 @@ export async function handleAIAssistantRequest(
     let payloadJson: unknown = undefined;
     let output: string;
     try {
-      payloadJson = await response.json();
+      payloadJson = await readBoundedResponseJson(response);
       output = readAIOutput(connection.protocol, payloadJson);
     } catch (error) {
       if (error instanceof ResumeImportError) throw error;

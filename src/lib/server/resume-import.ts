@@ -1,4 +1,4 @@
-import { readLimitedJson } from "./ai-request";
+import { readBoundedResponseJson, readLimitedJson } from "./ai-request";
 import { combineAbortSignals } from "../abort-signal";
 import {
   ALL_AI_PROVIDERS,
@@ -279,7 +279,9 @@ async function runAIExtraction(params: {
         requestSignal,
         AbortSignal.timeout(PDF_IMPORT_TIMEOUT_MS),
       ]),
-      fetcher
+      fetcher,
+      false,
+      isOfficial ? { allowPrivate: true } : undefined
     );
   } catch (error) {
     if (quotaStatus && authUserId && !usageSettled) {
@@ -294,7 +296,7 @@ async function runAIExtraction(params: {
 
   let payloadJson: unknown = undefined;
   try {
-    payloadJson = await response.json();
+    payloadJson = await readBoundedResponseJson(response);
     return parseJsonPayload(readAIOutput(connection.protocol, payloadJson));
   } catch (error) {
     if (error instanceof ResumeImportError) throw error;

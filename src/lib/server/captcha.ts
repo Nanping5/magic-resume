@@ -135,16 +135,17 @@ export function verifyAndConsumeCaptcha(
   const db = getDb();
   const now = options?.nowMs ?? Date.now();
 
+  // Atomically consume the challenge in one SQLite statement so concurrent
+  // processes sharing the same DB cannot replay the same captchaId.
   const row = db
-    .prepare("SELECT answer_hash, expires_at FROM captcha_challenges WHERE id = ?")
+    .prepare(
+      "DELETE FROM captcha_challenges WHERE id = ? RETURNING answer_hash, expires_at"
+    )
     .get(id) as { answer_hash: string; expires_at: number } | undefined;
 
   if (!row) {
     return false;
   }
-
-  // Always delete immediately so every challenge is strictly single-use
-  db.prepare("DELETE FROM captcha_challenges WHERE id = ?").run(id);
 
   if (row.expires_at <= now) {
     return false;

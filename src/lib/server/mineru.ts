@@ -1,7 +1,13 @@
 import { isValidBaseUrl } from "../../config/ai-models";
 import { MAX_MARKDOWN_CHARACTERS } from "../../config/markdown-import";
 import { combineAbortSignals } from "../abort-signal";
-import { assertPublicEndpointUrl } from "./ssrf";
+import { ResumeImportError } from "../resume-import-schema";
+import { readBoundedResponseJson } from "./ai-request";
+import {
+  assertPublicEndpointUrl,
+  fetchWithPinnedAddresses,
+  type VerifiedAddress,
+} from "./ssrf";
 import {
   DEFAULT_MAX_ZIP_MARKDOWN_BYTES,
   extractMarkdownFromZip,
@@ -259,32 +265,9 @@ async function fetchWithRetry(
     maxRetries?: number;
     stepLabel: string;
     allowPrivateResolve?: boolean;
-    verifiedOrigins?: Set<string>;
   }
 ): Promise<Response> {
-  const { fetcher, signal, deadlineMs, maxRetries = 1, stepLabel, verifiedOrigins } = options;
-
-  let originKey: string | null = null;
-  try {
-    originKey = new URL(url).origin;
-  } catch {
-    originKey = null;
-  }
-  const alreadyVerifiedInCall = originKey !== null && verifiedOrigins?.has(originKey) === true;
-
-  try {
-    await assertPublicEndpointUrl(url, {
-      resolveDns: fetcher === fetch && !options.allowPrivateResolve && !alreadyVerifiedInCall,
-    });
-    if (originKey && verifiedOrigins) {
-      verifiedOrigins.add(originKey);
-    }
-  } catch {
-    throw new MinerUError(
-      "invalid_config",
-      `Blocked unsafe MinerU URL during ${stepLabel}: ${sanitizeUrlForLog(url)}`
-    );
-  }
+  const { fetcher, signal, deadlineMs, maxRetries = 1, stepLabel } = options;
 
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -293,17 +276,53 @@ async function fetchWithRetry(
       throw new MinerUError("timeout", `MinerU timed out before ${stepLabel}`);
     }
 
+    let verifiedAddresses: VerifiedAddress[] = [];
+    try {
+      verifiedAddresses = await assertPublicEndpointUrl(url, {
+        resolveDns: fetcher === fetch && !options.allowPrivateResolve,
+        // Never allow ALLOW_PRIVATE_AI_ENDPOINTS to weaken MinerU SSRF defenses
+        allowPrivate: false,
+      });
+    } catch (error) {
+      // Only treat invalid/private endpoints as non-retryable config errors;
+      // transient DNS resolution failures (networkError) should fall through to retry.
+      if (error instanceof ResumeImportError && error.code === "invalidEndpoint") {
+        throw new MinerUError(
+          "invalid_config",
+          `Blocked unsafe MinerU URL during ${stepLabel}: ${sanitizeUrlForLog(url)}`
+        );
+      }
+      lastError = error;
+      if (attempt === maxRetries) {
+        throw new MinerUError(
+          "network_error",
+          `MinerU DNS resolution failed during ${stepLabel}`
+        );
+      }
+      const delayMs = Math.min(350 * (attempt + 1), Math.max(0, deadlineMs - Date.now() - 200));
+      if (delayMs > 0) {
+        await sleepAbortable(delayMs, signal).catch(() => {
+          throw new MinerUError("timeout", `MinerU timed out during ${stepLabel}`);
+        });
+      }
+      continue;
+    }
+
     const requestSignal = combineAbortSignals([
       signal,
       AbortSignal.timeout(Math.min(remainingMs, 15_000)),
     ]);
 
     try {
-      const response = await fetcher(url, {
+      const fetchInit: RequestInit = {
         ...init,
         signal: requestSignal,
         redirect: "manual",
-      });
+      };
+      const response =
+        fetcher === fetch && verifiedAddresses.length > 0
+          ? await fetchWithPinnedAddresses(url, fetchInit, verifiedAddresses)
+          : await fetcher(url, fetchInit);
 
       if (response.status >= 300 && response.status < 400) {
         await response.body?.cancel().catch(() => {});
@@ -321,7 +340,9 @@ async function fetchWithRetry(
       await response.body?.cancel().catch(() => {});
       const delayMs = Math.min(350 * (attempt + 1), Math.max(0, deadlineMs - Date.now() - 200));
       if (delayMs > 0) {
-        await sleepAbortable(delayMs, signal);
+        await sleepAbortable(delayMs, signal).catch(() => {
+          throw new MinerUError("timeout", `MinerU timed out during ${stepLabel}`);
+        });
       }
     } catch (error) {
       lastError = error;
@@ -342,7 +363,9 @@ async function fetchWithRetry(
       }
       const delayMs = Math.min(350 * (attempt + 1), Math.max(0, deadlineMs - Date.now() - 200));
       if (delayMs > 0) {
-        await sleepAbortable(delayMs, signal);
+        await sleepAbortable(delayMs, signal).catch(() => {
+          throw new MinerUError("timeout", `MinerU timed out during ${stepLabel}`);
+        });
       }
     }
   }
@@ -445,7 +468,6 @@ export async function extractMarkdownWithMinerU(
     Authorization: `Bearer ${config.apiKey}`,
     "Content-Type": "application/json",
   };
-  const verifiedOrigins = new Set<string>();
 
   // Step 1: Request presigned batch upload URLs
   const sanitizedFiles = files.map((file, index) => ({
@@ -473,7 +495,7 @@ export async function extractMarkdownWithMinerU(
         })),
       }),
     },
-    { fetcher, signal: overallSignal, deadlineMs, maxRetries: 1, stepLabel: "file-urls/batch", verifiedOrigins }
+    { fetcher, signal: overallSignal, deadlineMs, maxRetries: 1, stepLabel: "file-urls/batch" }
   );
 
   if (!batchRes.ok) {
@@ -491,7 +513,9 @@ export async function extractMarkdownWithMinerU(
     );
   }
 
-  const batchJson = asRecord(await batchRes.json().catch(() => null));
+  const batchJson = asRecord(
+    await readBoundedResponseJson(batchRes, 2 * 1024 * 1024).catch(() => null)
+  );
   if (batchJson.code !== 0) {
     const msg = typeof batchJson.msg === "string" ? batchJson.msg : "unknown";
     const apiCode = batchJson.code as string | number | undefined;
@@ -538,7 +562,6 @@ export async function extractMarkdownWithMinerU(
           deadlineMs,
           maxRetries: 1,
           stepLabel: `oss-upload[${index}]`,
-          verifiedOrigins,
         }
       );
 
@@ -594,7 +617,6 @@ export async function extractMarkdownWithMinerU(
         deadlineMs,
         maxRetries: 1,
         stepLabel: "extract-results/batch",
-        verifiedOrigins,
       }
     );
 
@@ -613,7 +635,9 @@ export async function extractMarkdownWithMinerU(
       );
     }
 
-    const pollJson = asRecord(await pollRes.json().catch(() => null));
+    const pollJson = asRecord(
+      await readBoundedResponseJson(pollRes, 2 * 1024 * 1024).catch(() => null)
+    );
     if (pollJson.code !== 0) {
       const msg = typeof pollJson.msg === "string" ? pollJson.msg : "unknown";
       const apiCode = pollJson.code as string | number | undefined;
@@ -701,7 +725,6 @@ export async function extractMarkdownWithMinerU(
           deadlineMs,
           maxRetries: 1,
           stepLabel: `zip-download[${index}]`,
-          verifiedOrigins,
         }
       );
 

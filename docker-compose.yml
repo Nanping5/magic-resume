@@ -5,7 +5,11 @@ services:
       dockerfile: Dockerfile
       args:
         - VITE_SITE_URL=${VITE_SITE_URL:-https://resume.liuxu.icu}
+    init: true
     ports:
+      # Bound to loopback for Nginx/Caddy reverse proxy deployments.
+      # When serving behind a reverse proxy, set TRUST_PROXY=reverse-proxy (or cloudflare / x-real-ip)
+      # and ensure the proxy overwrites/strips untrusted X-Forwarded-Proto and X-Real-IP headers.
       - "127.0.0.1:3000:3000"
     environment:
       - NODE_ENV=production
@@ -16,6 +20,7 @@ services:
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
       - COOKIE_SECURE=${COOKIE_SECURE:-}
       - TRUST_PROXY=${TRUST_PROXY:-false}
+      - TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS:-1}
       - OFFICIAL_AI_ENABLED=${OFFICIAL_AI_ENABLED:-}
       - OFFICIAL_AI_UPSTREAM_PROVIDER=${OFFICIAL_AI_UPSTREAM_PROVIDER:-}
       - OFFICIAL_AI_PROTOCOL=${OFFICIAL_AI_PROTOCOL:-}

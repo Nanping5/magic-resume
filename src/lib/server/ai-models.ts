@@ -366,11 +366,13 @@ export async function handleModelsRequest(
       request.signal,
       AbortSignal.timeout(30_000),
     ]);
-    await assertPublicEndpointUrl(baseUrl, {
+    const verifiedAddresses = await assertPublicEndpointUrl(baseUrl, {
       resolveDns: fetcher === fetch,
     });
     const providerFetch: typeof fetch = (url, options) =>
-      fetchAIProvider(provider, url, options ?? {}, fetcher);
+      fetchAIProvider(provider, url, options ?? {}, fetcher, {
+        pinnedAddresses: verifiedAddresses,
+      });
     let models: FetchedModel[];
     if (provider === "orcarouter") {
       const capability = textValue(body.capability).trim();

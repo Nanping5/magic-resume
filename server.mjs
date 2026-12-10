@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
-import { extname, normalize, resolve } from "node:path";
-import { Readable } from "node:stream";
+import { extname, isAbsolute, normalize, relative, resolve } from "node:path";
+import { pipeline, Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 const clientDir = resolve(process.cwd(), "dist/client");
@@ -56,15 +56,47 @@ function toHeaders(nodeHeaders, remoteAddress) {
   return headers;
 }
 
-function resolveStaticFile(pathname) {
-  const decoded = decodeURIComponent(pathname);
+export function resolveStaticFile(pathname, rootDir = clientDir) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (!decoded || decoded.includes("\0")) return null;
+  if (!existsSync(rootDir)) return null;
+
+  let realRoot;
+  try {
+    realRoot = realpathSync(rootDir);
+  } catch {
+    return null;
+  }
+
   const normalized = normalize(decoded).replace(/^[/\\]+/, "");
-  const absolutePath = resolve(clientDir, normalized);
-  if (!absolutePath.startsWith(clientDir)) return null;
-  if (!existsSync(absolutePath)) return null;
-  const stats = statSync(absolutePath);
-  if (!stats.isFile()) return null;
-  return absolutePath;
+  const candidatePath = resolve(realRoot, normalized);
+  const prelimRel = relative(realRoot, candidatePath);
+  if (!prelimRel || prelimRel.startsWith("..") || isAbsolute(prelimRel)) return null;
+  if (!existsSync(candidatePath)) return null;
+
+  let realFile;
+  try {
+    realFile = realpathSync(candidatePath);
+  } catch {
+    return null;
+  }
+
+  const realRel = relative(realRoot, realFile);
+  if (!realRel || realRel.startsWith("..") || isAbsolute(realRel)) return null;
+
+  try {
+    const stats = statSync(realFile);
+    if (!stats.isFile()) return null;
+  } catch {
+    return null;
+  }
+
+  return realFile;
 }
 
 function tryServeStatic(req, res, url) {
@@ -102,7 +134,18 @@ function tryServeStatic(req, res, url) {
     return true;
   }
 
-  createReadStream(filePath).pipe(res);
+  const fileStream = createReadStream(filePath);
+  pipeline(fileStream, res, (err) => {
+    if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+      console.error("Static stream error:", err.message);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.end("Internal Server Error");
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    }
+  });
   return true;
 }
 
@@ -130,11 +173,24 @@ async function startServer() {
         trustProxy === "true" ||
         trustProxy === "1" ||
         trustProxy === "cloudflare" ||
-        trustProxy === "reverse-proxy";
-      const protocol = allowForwardedProto
-        ? (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim()
+        trustProxy === "reverse-proxy" ||
+        trustProxy === "x-real-ip";
+      const rawProto = allowForwardedProto
+        ? (req.headers["x-forwarded-proto"] || "http").toString().split(",")[0].trim().toLowerCase()
         : "http";
-      const url = new URL(req.url || "/", `${protocol}://${hostHeader}`);
+      const protocol = rawProto === "https" ? "https" : "http";
+
+      let url;
+      try {
+        url = new URL(req.url || "/", `${protocol}://${hostHeader}`);
+        // Reject malformed percent-encoding early with 400 instead of 500.
+        decodeURIComponent(url.pathname);
+      } catch {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.end("Bad Request");
+        return;
+      }
 
       if (tryServeStatic(req, res, url)) return;
 
@@ -167,7 +223,15 @@ async function startServer() {
         return;
       }
 
-      Readable.fromWeb(response.body).pipe(res);
+      const bodyStream = Readable.fromWeb(response.body);
+      pipeline(bodyStream, res, (err) => {
+        if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+          console.error("Response stream error:", err.message);
+          if (!res.destroyed) {
+            res.destroy();
+          }
+        }
+      });
     } catch (error) {
       console.error("Server error:", error);
       if (!res.headersSent) {

@@ -12,7 +12,12 @@ import {
 } from "../../config/orcarouter";
 import { ResumeImportError } from "../resume-import-schema";
 import { resolveOfficialAIConnection } from "./official-ai";
-import { assertPublicEndpointUrl } from "./ssrf";
+import {
+  assertPublicEndpointUrl,
+  fetchWithPinnedAddresses,
+  isPrivateAiEndpointsAllowed,
+  type VerifiedAddress,
+} from "./ssrf";
 import { readUpstreamError } from "./upstream-error";
 
 export const asRecord = (value: unknown): Record<string, unknown> =>
@@ -30,12 +35,23 @@ const PROXY_ELIGIBLE_PROVIDERS = new Set<AIConnection["provider"]>([
   "orcarouter",
 ]);
 
+const BUILTIN_PROXY_HOSTS = new Set([
+  "api.openai.com",
+  "generativelanguage.googleapis.com",
+  "api.anthropic.com",
+]);
+const MAX_SSE_LINE_CHARS = 512 * 1024;
+const MAX_SSE_EVENT_CHARS = 512 * 1024;
+
 type ProxyTransport = {
   dispatcher: unknown;
   fetcher: typeof fetch;
 };
 
-let proxyTransport: Promise<ProxyTransport> | undefined;
+let proxyTransportCache: {
+  proxyUrl: string;
+  promise: Promise<ProxyTransport>;
+} | null = null;
 
 function isCloudflareWorker() {
   return "WebSocketPair" in globalThis;
@@ -48,12 +64,31 @@ function getProxyUrl() {
     process.env.https_proxy ||
     process.env.HTTP_PROXY ||
     process.env.http_proxy
-  );
+  )?.trim();
+}
+
+function isBuiltInProxyHost(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname
+      .trim()
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.+$/, "")
+      .toLowerCase();
+    if (BUILTIN_PROXY_HOSTS.has(hostname)) return true;
+    const orcaHost = new URL(
+      resolveOrcaOrigins(orcaEnvironmentFromProcess()).apiBase
+    ).hostname.toLowerCase();
+    return hostname === orcaHost;
+  } catch {
+    return false;
+  }
 }
 
 async function getProxyTransport(
   provider: AIConnection["provider"],
+  url: string,
   fetcher: typeof fetch,
+  allowCustomProxy = false,
 ): Promise<ProxyTransport | undefined> {
   if (
     fetcher !== fetch ||
@@ -63,18 +98,31 @@ async function getProxyTransport(
     return undefined;
   const proxyUrl = getProxyUrl();
   if (!proxyUrl) return undefined;
+  // Never route untrusted user custom endpoints through a local proxy unless
+  // the host is an official built-in provider domain or private endpoints are explicitly allowed.
+  if (!allowCustomProxy && !isBuiltInProxyHost(url)) {
+    return undefined;
+  }
 
-  proxyTransport ??= (async () => {
-    // Keep Node-only networking out of the Cloudflare Worker bundle. Vite
-    // preserves this runtime import because the package name is not static.
-    const packageName = "undici";
-    const undici = await import(/* @vite-ignore */ packageName);
-    return {
-      dispatcher: new undici.ProxyAgent(proxyUrl),
-      fetcher: undici.fetch as unknown as typeof fetch,
-    };
-  })();
-  return proxyTransport;
+  if (!proxyTransportCache || proxyTransportCache.proxyUrl !== proxyUrl) {
+    const promise = (async () => {
+      // Keep Node-only networking out of the Cloudflare Worker bundle. Vite
+      // preserves this runtime import because the package name is not static.
+      const packageName = "undici";
+      const undici = await import(/* @vite-ignore */ packageName);
+      return {
+        dispatcher: new undici.ProxyAgent(proxyUrl),
+        fetcher: undici.fetch as unknown as typeof fetch,
+      };
+    })();
+    proxyTransportCache = { proxyUrl, promise };
+    promise.catch(() => {
+      if (proxyTransportCache?.promise === promise) {
+        proxyTransportCache = null;
+      }
+    });
+  }
+  return proxyTransportCache.promise;
 }
 
 /** Share the runtime-safe, provider-scoped transport across all AI endpoints. */
@@ -83,12 +131,21 @@ export async function fetchAIProvider(
   url: Parameters<typeof fetch>[0],
   options: RequestInit,
   fetcher: typeof fetch = fetch,
+  extra?: { allowCustomProxy?: boolean; pinnedAddresses?: VerifiedAddress[] },
 ) {
-  const transport = await getProxyTransport(provider, fetcher);
-  return (transport?.fetcher ?? fetcher)(url, {
-    ...options,
-    ...(transport ? { dispatcher: transport.dispatcher } : {}),
-  } as RequestInit);
+  const urlStr = typeof url === "string" ? url : url.toString();
+  const allowCustomProxy = extra?.allowCustomProxy ?? isPrivateAiEndpointsAllowed();
+  const transport = await getProxyTransport(provider, urlStr, fetcher, allowCustomProxy);
+  if (transport) {
+    return transport.fetcher(url, {
+      ...options,
+      dispatcher: transport.dispatcher,
+    } as RequestInit);
+  }
+  if (fetcher === fetch && extra?.pinnedAddresses?.length) {
+    return fetchWithPinnedAddresses(urlStr, options, extra.pinnedAddresses);
+  }
+  return fetcher(url, options);
 }
 
 function waitForRetry(delay: number, signal: AbortSignal) {
@@ -404,11 +461,17 @@ export async function fetchAI(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
   includeUpstreamError = false,
+  options?: { allowPrivate?: boolean },
 ) {
   const request = buildAIRequest(connection, input);
-  const usingProxy = Boolean(getProxyUrl()) && PROXY_ELIGIBLE_PROVIDERS.has(connection.provider);
-  await assertPublicEndpointUrl(request.url, {
-    resolveDns: fetcher === fetch && !usingProxy,
+  const allowPrivate = options?.allowPrivate ?? isPrivateAiEndpointsAllowed();
+  const usingBuiltinProxy =
+    Boolean(getProxyUrl()) &&
+    PROXY_ELIGIBLE_PROVIDERS.has(connection.provider) &&
+    isBuiltInProxyHost(request.url);
+  const verifiedAddresses = await assertPublicEndpointUrl(request.url, {
+    resolveDns: fetcher === fetch && !usingBuiltinProxy,
+    allowPrivate,
   });
   const body = JSON.stringify(request.body);
   let response: Response | undefined;
@@ -425,6 +488,10 @@ export async function fetchAI(
           redirect: "manual",
         },
         fetcher,
+        {
+          allowCustomProxy: allowPrivate,
+          pinnedAddresses: verifiedAddresses,
+        },
       );
     } catch (error) {
       console.error("[ai-provider] Network request failed", {
@@ -527,9 +594,11 @@ export async function* textDeltas(
   const decoder = new TextDecoder();
   let pending = "";
   let dataLines: string[] = [];
+  let eventChars = 0;
   const flush = () => {
     const data = dataLines.join("\n");
     dataLines = [];
+    eventChars = 0;
     if (!data || data === "[DONE]") return "";
     const parsed = JSON.parse(data);
     onRawEvent?.(parsed);
@@ -544,13 +613,25 @@ export async function* textDeltas(
       if (done && pending && !pending.endsWith("\n")) pending += "\n";
       let end: number;
       while ((end = pending.indexOf("\n")) >= 0) {
+        if (end > MAX_SSE_LINE_CHARS) {
+          throw new ResumeImportError("invalidOutput", 502);
+        }
         const line = pending.slice(0, end).replace(/\r$/, "");
         pending = pending.slice(end + 1);
         if (!line) {
           const delta = flush();
           if (delta) yield delta;
-        } else if (line.startsWith("data:"))
-          dataLines.push(line.slice(5).replace(/^ /, ""));
+        } else if (line.startsWith("data:")) {
+          const piece = line.slice(5).replace(/^ /, "");
+          eventChars += piece.length + 1;
+          if (eventChars > MAX_SSE_EVENT_CHARS) {
+            throw new ResumeImportError("invalidOutput", 502);
+          }
+          dataLines.push(piece);
+        }
+      }
+      if (pending.length > MAX_SSE_LINE_CHARS) {
+        throw new ResumeImportError("invalidOutput", 502);
       }
       if (done) break;
     }

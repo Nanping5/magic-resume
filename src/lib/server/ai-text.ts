@@ -19,7 +19,7 @@ import {
   validateAIConnection,
 } from "./ai-provider";
 import { GRAMMAR_PROMPT, POLISH_PROMPT } from "./ai-prompts";
-import { readLimitedJson } from "./ai-request";
+import { readBoundedResponseJson, readLimitedJson } from "./ai-request";
 import { authenticateRequest } from "./auth";
 import { upstreamErrorResponse } from "./upstream-error";
 
@@ -167,7 +167,8 @@ export async function handleTextRequest(
       generationInput,
       signal,
       fetcher,
-      includeUpstreamError
+      includeUpstreamError,
+      isOfficial ? { allowPrivate: true } : undefined
     );
 
     if (task === "polish") {
@@ -217,7 +218,7 @@ export async function handleTextRequest(
     let payloadJson: unknown = undefined;
     let output: string;
     try {
-      payloadJson = await response.json();
+      payloadJson = await readBoundedResponseJson(response);
       output = readAIOutput(connection.protocol, payloadJson);
     } catch (error) {
       if (error instanceof ResumeImportError) throw error;

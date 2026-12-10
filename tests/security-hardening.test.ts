@@ -135,10 +135,15 @@ test("getClientIp prevents spoofing when TRUST_PROXY defaults to false and suppo
   process.env.TRUST_PROXY = "cloudflare";
   assert.equal(getClientIp(spoofedReq), "1.2.3.4");
 
-  // Reverse-proxy mode uses x-real-ip, or rightmost trusted hop if x-real-ip absent
+  // Reverse-proxy mode prefers rightmost trusted X-Forwarded-For hop over potentially spoofed X-Real-IP
   process.env.TRUST_PROXY = "reverse-proxy";
+  assert.equal(getClientIp(spoofedReq), "10.0.0.2");
+
+  // Explicit x-real-ip mode trusts x-real-ip when proxy strips/overwrites it
+  process.env.TRUST_PROXY = "x-real-ip";
   assert.equal(getClientIp(spoofedReq), "5.6.7.8");
 
+  process.env.TRUST_PROXY = "reverse-proxy";
   const xffOnlyReq = new Request("http://localhost/api/test", {
     headers: {
       "x-forwarded-for": "spoofed.client, 198.51.100.42",

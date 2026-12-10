@@ -10,12 +10,18 @@ const DEFAULT_EXPIRES_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const WEAK_PLACEHOLDER_PATTERNS = [
   /^change[-_ ]?this/i,
   /^replace[-_ ]?me/i,
+  /^replace[-_ ]?with/i,
   /^your[-_ ]?jwt[-_ ]?secret/i,
   /^default[-_ ]?secret/i,
   /^secret$/i,
   /^test[-_ ]?secret/i,
-  /at-least-32-chars/i,
+  /at-least-32-char/i,
 ];
+
+const KNOWN_EXAMPLE_SECRETS = new Set([
+  "replace-with-a-strong-random-secret-at-least-32-characters",
+  "change-this-to-a-long-random-secret-at-least-32-chars",
+]);
 
 export interface JwtPayload {
   sub: string;
@@ -43,6 +49,9 @@ function base64UrlDecode(input: string): Buffer {
 export function isWeakJwtSecret(secret: string): boolean {
   const trimmed = secret.trim();
   if (trimmed.length < 32) return true;
+  if (KNOWN_EXAMPLE_SECRETS.has(trimmed.toLowerCase())) {
+    return true;
+  }
   if (WEAK_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed))) {
     return true;
   }
@@ -271,13 +280,31 @@ export function extractTokenFromRequest(request: Request): string | null {
   return cookies[AUTH_COOKIE_NAME] || null;
 }
 
+function isTrustProxyEnabled(): boolean {
+  const mode = (process.env.TRUST_PROXY ?? "false").trim().toLowerCase();
+  return (
+    mode === "true" ||
+    mode === "1" ||
+    mode === "cloudflare" ||
+    mode === "reverse-proxy" ||
+    mode === "x-real-ip"
+  );
+}
+
 function shouldUseSecureCookie(request?: Request): boolean {
   const configured = process.env.COOKIE_SECURE?.trim().toLowerCase();
   if (configured === "true") return true;
   if (configured === "false") return false;
   if (!request) return false;
-  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  if (forwardedProto) return forwardedProto === "https";
+  if (isTrustProxyEnabled()) {
+    const forwardedProto = request.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    if (forwardedProto === "https") return true;
+    if (forwardedProto === "http") return false;
+  }
   try {
     return new URL(request.url).protocol === "https:";
   } catch {

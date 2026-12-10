@@ -70,6 +70,16 @@ export function getRateLimitPolicies() {
       limit: readPositiveIntEnv("RATE_LIMIT_PDF_EXPORT_MAX", 20),
       windowMs: readPositiveIntEnv("RATE_LIMIT_PDF_EXPORT_WINDOW_MS", 60 * 1000),
     },
+    imageProxy: {
+      name: "api:image-proxy",
+      limit: readPositiveIntEnv("RATE_LIMIT_IMAGE_PROXY_MAX", 60),
+      windowMs: readPositiveIntEnv("RATE_LIMIT_IMAGE_PROXY_WINDOW_MS", 60 * 1000),
+    },
+    schoolLogos: {
+      name: "api:school-logos",
+      limit: readPositiveIntEnv("RATE_LIMIT_SCHOOL_LOGOS_MAX", 60),
+      windowMs: readPositiveIntEnv("RATE_LIMIT_SCHOOL_LOGOS_WINDOW_MS", 60 * 1000),
+    },
   } satisfies Record<string, RateLimitPolicy>;
 }
 
@@ -80,14 +90,16 @@ function sanitizeKeySegment(raw: string): string {
 
 /**
  * Resolves the client IP safely.
- * TRUST_PROXY defaults to "false" so spoofed headers (CF-Connecting-IP / X-Forwarded-For)
+ * TRUST_PROXY defaults to "false" so spoofed headers (CF-Connecting-IP / X-Forwarded-For / X-Real-IP)
  * cannot bypass IP rate limiting when deployed directly or behind a standard port mapping.
  *
  * Supported TRUST_PROXY values:
  * - "" / "false" (default): uses server-injected socket remoteAddress (`x-nam-client-ip`).
  * - "cloudflare": trusts `cf-connecting-ip`, falling back to server socket IP.
- * - "true" / "reverse-proxy": trusts `x-real-ip` or the rightmost proxy-appended hop of `x-forwarded-for`,
- *   falling back to server socket IP.
+ * - "true" / "reverse-proxy" / "1": prefers the trusted hop in `x-forwarded-for` (controlled by
+ *   `TRUST_PROXY_HOPS`, default 1 = rightmost proxy-appended hop) so spoofed `x-real-ip` headers
+ *   cannot bypass rate limits when the proxy only appends XFF; falls back to `x-real-ip`, then socket IP.
+ * - "x-real-ip": explicitly trusts `x-real-ip` (use only when reverse proxy overwrites X-Real-IP).
  */
 export function getClientIp(request: Request): string {
   const mode = (process.env.TRUST_PROXY ?? "false").trim().toLowerCase();
@@ -95,20 +107,26 @@ export function getClientIp(request: Request): string {
   if (mode === "cloudflare") {
     const cfIp = request.headers.get("cf-connecting-ip");
     if (cfIp?.trim()) return sanitizeKeySegment(cfIp);
-  } else if (mode === "true" || mode === "reverse-proxy" || mode === "1") {
+  } else if (mode === "x-real-ip") {
     const realIp = request.headers.get("x-real-ip");
     if (realIp?.trim()) return sanitizeKeySegment(realIp);
-
+  } else if (mode === "true" || mode === "reverse-proxy" || mode === "1") {
     const forwarded = request.headers.get("x-forwarded-for");
     if (forwarded?.trim()) {
       const hops = forwarded
         .split(",")
         .map((part) => part.trim())
         .filter(Boolean);
-      // Rightmost hop is appended by the trusted reverse proxy closest to this server.
-      const last = hops[hops.length - 1];
-      if (last) return sanitizeKeySegment(last);
+      if (hops.length > 0) {
+        const trustHops = Math.min(10, readPositiveIntEnv("TRUST_PROXY_HOPS", 1));
+        const index = Math.max(0, hops.length - trustHops);
+        const picked = hops[index];
+        if (picked) return sanitizeKeySegment(picked);
+      }
     }
+
+    const realIp = request.headers.get("x-real-ip");
+    if (realIp?.trim()) return sanitizeKeySegment(realIp);
   }
 
   const socketIp = request.headers.get(INTERNAL_CLIENT_IP_HEADER);

@@ -71,19 +71,38 @@ export const getOptimizedStyles = () => {
 export const optimizeImages = async (element: HTMLElement) => {
   const startTime = performance.now();
   const images = element.getElementsByTagName("img");
+  const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
 
   const imagePromises = Array.from(images)
-    .filter((img) => !img.src.startsWith("data:"))
+    .filter((img) => Boolean(img.src) && !img.src.startsWith("data:"))
     .map(async (img) => {
       try {
-        const response = await fetch(img.src);
+        let fetchUrl = img.src;
+        if (currentOrigin && /^https?:\/\//i.test(img.src)) {
+          try {
+            const parsed = new URL(img.src);
+            // Cross-origin images (including universitylogos.top school logos) lack CORS headers;
+            // route them through our authenticated same-origin image proxy so export can inline them.
+            if (parsed.origin !== currentOrigin) {
+              fetchUrl = `/api/proxy/image?url=${encodeURIComponent(img.src)}`;
+            }
+          } catch {
+            // Keep original src if URL parsing fails
+          }
+        }
+        const response = await fetch(fetchUrl, { credentials: "same-origin" });
+        if (!response.ok) return;
         const blob = await response.blob();
+        if (!blob.size || (blob.type && !blob.type.startsWith("image/"))) return;
         return new Promise<void>((resolve) => {
           const reader = new FileReader();
           reader.onloadend = () => {
-            img.src = reader.result as string;
+            if (typeof reader.result === "string" && reader.result.startsWith("data:image/")) {
+              img.src = reader.result;
+            }
             resolve();
           };
+          reader.onerror = () => resolve();
           reader.readAsDataURL(blob);
         });
       } catch (error) {

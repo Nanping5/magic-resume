@@ -5,8 +5,8 @@ import { toast } from "sonner";
 import { useTranslations } from "@/i18n/compat/client";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
-import { createMarkdownExit } from "markdown-exit";
 import TurndownService from "turndown";
+import { renderPolishedMarkdownToSafeHtml } from "@/lib/polish-markdown";
 
 import {
   Dialog,
@@ -32,13 +32,6 @@ interface AIPolishDialogProps {
   content: string;
   onApply: (content: string) => void;
 }
-
-// markdown-exit 实例，用于将 AI 返回的 Markdown 转换为 Tiptap 兼容的 HTML
-const md = createMarkdownExit({
-  html: true,       // 允许 HTML 标签透传
-  breaks: true,     // 将换行符转换为 <br>
-  linkify: false,   // 简历内容不需要自动识别链接
-});
 
 // turndown 实例，用于将 Tiptap HTML 转换为 Markdown 发给 AI
 const turndownService = new TurndownService({
@@ -201,7 +194,7 @@ export default function AIPolishDialog({
   };
 
   const handleApply = () => {
-    const htmlContent = md.render(polishedContent);
+    const htmlContent = renderPolishedMarkdownToSafeHtml(polishedContent);
     onApply(htmlContent);
     handleClose();
     toast.success(t("error.applied"));
