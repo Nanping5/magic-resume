@@ -46,7 +46,7 @@ export function ProviderKeyInput({ id, value, onChange, onClear, testId, describ
             <button
               type="button"
               onClick={() => { setShowKey(false); onClear(); }}
-              aria-label={t("orca.clearKey")}
+              aria-label={t("clearKey")}
               className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X aria-hidden="true" className="h-4 w-4" />

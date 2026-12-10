@@ -127,9 +127,6 @@ function sanitizeSafeHref(rawHref: string): string | null {
 
 function sanitizeInlineStyle(rawStyle: string): string | null {
   const decoded = decodeEntitiesForValidation(rawStyle);
-  if (/url\s*\(|expression\s*\(|var\s*\(|@import|javascript:|vbscript:|data:|\\|\/\*/i.test(decoded)) {
-    // Process declarations individually after stripping obviously dangerous constructs
-  }
   const safeDeclarations: string[] = [];
   for (const decl of decoded.split(";")) {
     const colonIdx = decl.indexOf(":");

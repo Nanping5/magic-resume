@@ -103,7 +103,7 @@ function sanitizeKeySegment(raw: string): string {
  * - "cloudflare": trusts `cf-connecting-ip`, falling back to server socket IP.
  * - "true" / "reverse-proxy" / "1": prefers the trusted hop in `x-forwarded-for` (controlled by
  *   `TRUST_PROXY_HOPS`, default 1 = rightmost proxy-appended hop) so spoofed `x-real-ip` headers
- *   cannot bypass rate limits when the proxy only appends XFF; falls back to `x-real-ip`, then socket IP.
+ *   cannot bypass rate limits when the proxy only appends XFF; falls back directly to socket IP.
  * - "x-real-ip": explicitly trusts `x-real-ip` (use only when reverse proxy overwrites X-Real-IP).
  */
 export function getClientIp(request: Request): string {
@@ -129,9 +129,6 @@ export function getClientIp(request: Request): string {
         if (picked) return sanitizeKeySegment(picked);
       }
     }
-
-    const realIp = request.headers.get("x-real-ip");
-    if (realIp?.trim()) return sanitizeKeySegment(realIp);
   }
 
   const socketIp = request.headers.get(INTERNAL_CLIENT_IP_HEADER);

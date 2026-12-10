@@ -293,6 +293,46 @@ test("handleTextRequest accurately extracts Anthropic streaming input/cache/outp
   // Must reflect real 1200 + 800 + 500 = 2500 input tokens, NOT fallbackEstimate!
   assert.equal(status.userUsed, 2500);
   assert.equal(status.userOutputUsed, 345);
+
+  // When an Official AI streaming upstream omits usage chunks entirely, outputTokens must
+  // settle to a conservative estimate based on emitted characters rather than 0.
+  process.env.OFFICIAL_AI_UPSTREAM_PROVIDER = "openai";
+  process.env.OFFICIAL_AI_PROTOCOL = "chat-completions";
+  process.env.OFFICIAL_AI_BASE_URL = "https://api.openai.com/v1";
+  process.env.OFFICIAL_AI_TEXT_MODEL = "gpt-4o-mini";
+  resetOfficialAIConfigCache();
+
+  const emittedText = "Optimized resume bullet with measurable 40% latency reduction across services.";
+  const noUsageSse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: emittedText } }] })}\n\n`,
+    "data: [DONE]\n\n",
+  ].join("");
+
+  const noUsageResp = await handleTextRequest(
+    new Request("http://localhost:3000/api/polish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: "Built a service",
+        connection: { provider: "official", model: "official:text" },
+      }),
+    }),
+    "polish",
+    (async () =>
+      new Response(noUsageSse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      })) as typeof fetch,
+    { userId: "no-usage-stream-user" }
+  );
+  assert.equal(noUsageResp.status, 200);
+  assert.equal(await noUsageResp.text(), emittedText);
+
+  const noUsageStatus = getOfficialAIQuotaStatus("no-usage-stream-user");
+  assert.ok(
+    noUsageStatus.userOutputUsed >= Math.ceil(emittedText.length / 2),
+    `expected conservative output fallback >= ${Math.ceil(emittedText.length / 2)}, got ${noUsageStatus.userOutputUsed}`
+  );
 });
 
 // =========================================================================

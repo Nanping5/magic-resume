@@ -214,4 +214,26 @@ test("Important #13 + Minor #6: i18n zh/en exact key parity, localized EN brandi
   const labels = initialResumeStateEn.basic.fieldOrder.map((f) => f.label);
   assert.equal(labels.includes("姓名"), false, "English initial resume fieldOrder must not use Chinese labels");
   assert.ok(labels.includes("Name"));
+
+  // Workspace AI descriptions must be updated at the right nesting path, with no misplaced/unused orca keys
+  const zhAi = (zh.dashboard as Record<string, Record<string, Record<string, unknown>>>).settings.ai;
+  const enAi = (en.dashboard as Record<string, Record<string, Record<string, unknown>>>).settings.ai;
+  const zhWorkspace = zhAi.workspace as Record<string, string>;
+  const enWorkspace = enAi.workspace as Record<string, string>;
+  assert.equal(zhWorkspace.textDescription.includes("语法检查"), false);
+  assert.equal(zhWorkspace.catalogDescription.includes("语法"), false);
+  assert.equal(enWorkspace.textDescription.toLowerCase().includes("grammar"), false);
+  assert.equal(enWorkspace.catalogDescription.toLowerCase().includes("grammar"), false);
+  assert.equal("catalogDescription" in zhAi, false, "no misplaced dashboard.settings.ai.catalogDescription");
+  assert.equal("textDescription" in zhAi, false, "no misplaced dashboard.settings.ai.textDescription");
+  assert.equal("orca" in zhAi, false, "unused orca i18n keys should be removed");
+  assert.equal("orca" in enAi, false, "unused orca i18n keys should be removed");
+
+  // README files reflect Nam简历 / Nam Resume branding without upstream sponsor/referral banners
+  for (const readmePath of ["README.md", "README.zh-CN.md"]) {
+    const content = readFileSync(readmePath, "utf8");
+    assert.equal(content.includes("offerin-banner"), false, `${readmePath} must not retain Offerin sponsor banner`);
+    assert.equal(content.includes("rapidproxy-banner"), false, `${readmePath} must not retain Rapidproxy sponsor banner`);
+    assert.equal(content.includes("orcarouter.ai/ref/"), false, `${readmePath} must not retain OrcaRouter referral link`);
+  }
 });

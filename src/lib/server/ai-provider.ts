@@ -668,15 +668,16 @@ export function createTextStream(
   abort: AbortController,
   options?: {
     onRawEvent?: (payload: unknown) => void;
-    onComplete?: () => void;
+    onComplete?: (stats: { emittedChars: number }) => void;
   },
 ) {
   let completed = false;
+  let emittedChars = 0;
   const notifyComplete = () => {
     if (completed) return;
     completed = true;
     try {
-      options?.onComplete?.();
+      options?.onComplete?.({ emittedChars });
     } catch (error) {
       console.error("[ai-provider] Stream onComplete hook failed:", error);
     }
@@ -691,6 +692,7 @@ export function createTextStream(
           notifyComplete();
           controller.close();
         } else {
+          emittedChars += next.value.length;
           controller.enqueue(encoder.encode(next.value));
         }
       } catch (error) {

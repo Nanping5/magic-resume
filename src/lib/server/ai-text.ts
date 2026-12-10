@@ -177,8 +177,10 @@ export async function handleTextRequest(
             if (!isOfficial) return;
             mergeStreamUsage(connection.protocol, eventPayload, observedUsage);
           },
-          onComplete: () => {
+          onComplete: ({ emittedChars }) => {
             if (isOfficial && authUserId) {
+              const fallbackOutputEstimate =
+                emittedChars > 0 ? Math.ceil(emittedChars / 2) : 0;
               const settledUsage: InputTokenUsage = {
                 inputTokens:
                   observedUsage.totalInputTokens && observedUsage.totalInputTokens > 0
@@ -192,7 +194,10 @@ export async function handleTextRequest(
                   observedUsage.totalInputTokens && observedUsage.totalInputTokens > 0
                     ? observedUsage.totalInputTokens
                     : estimatedTokens,
-                outputTokens: observedUsage.outputTokens ?? 0,
+                outputTokens:
+                  observedUsage.outputTokens && observedUsage.outputTokens > 0
+                    ? observedUsage.outputTokens
+                    : fallbackOutputEstimate,
               };
               recordOfficialAIUsage(authUserId, settledUsage, {
                 dateUtc: quotaStatus?.dateUtc,
@@ -212,7 +217,7 @@ export async function handleTextRequest(
     }
 
     let payloadJson: unknown = undefined;
-    let output: string;
+    let output = "";
     try {
       payloadJson = await readBoundedResponseJson(response);
       output = readAIOutput(connection.protocol, payloadJson);
@@ -223,9 +228,15 @@ export async function handleTextRequest(
     } finally {
       if (isOfficial && authUserId) {
         usageSettled = true;
+        const fallbackOutputEstimate = output ? Math.ceil(output.length / 2) : 0;
         recordOfficialAIUsage(
           authUserId,
-          extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens),
+          extractInputTokenUsage(
+            connection.protocol,
+            payloadJson,
+            estimatedTokens,
+            fallbackOutputEstimate
+          ),
           {
             dateUtc: quotaStatus?.dateUtc,
             reservedInputTokens: estimatedTokens,

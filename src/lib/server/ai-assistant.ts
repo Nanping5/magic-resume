@@ -324,7 +324,7 @@ export async function handleAIAssistantRequest(
     }
 
     let payloadJson: unknown = undefined;
-    let output: string;
+    let output = "";
     try {
       payloadJson = await readBoundedResponseJson(response);
       output = readAIOutput(connection.protocol, payloadJson);
@@ -335,9 +335,15 @@ export async function handleAIAssistantRequest(
     } finally {
       if (isOfficial && authUserId) {
         usageSettled = true;
+        const fallbackOutputEstimate = output ? Math.ceil(output.length / 2) : 0;
         recordOfficialAIUsage(
           authUserId,
-          extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens),
+          extractInputTokenUsage(
+            connection.protocol,
+            payloadJson,
+            estimatedTokens,
+            fallbackOutputEstimate
+          ),
           {
             dateUtc: quotaStatus?.dateUtc,
             reservedInputTokens: estimatedTokens,

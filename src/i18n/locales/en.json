@@ -448,7 +448,7 @@
           "eyebrow": "WORKSPACE / PREFERENCES",
           "title": "AI models",
           "description": "Manage models in one place. Choose the right one for resume writing, Markdown import, and PDF recognition.",
-          "catalogDescription": "Configure one API key per provider, use built-in models or fetch more from the provider, then assign them to writing (polish, grammar & Markdown import) and PDF parsing.",
+          "catalogDescription": "Configure one API key per provider, use built-in models or fetch more from the provider, then assign them to writing (polish, AI assistant & Markdown import) and PDF parsing.",
           "addModel": "Add model",
           "add": "Add",
           "library": "My models",
@@ -476,7 +476,7 @@
           "textChange": "Choose the writing model",
           "pdfChange": "Choose the PDF model",
           "textTitle": "Writing assistant",
-          "textDescription": "Polish · Grammar check · Markdown import",
+          "textDescription": "Polish · AI assistant · Markdown import",
           "pdfTitle": "PDF parsing",
           "pdfDescription": "PDF import · Read pages & extract content",
           "unassigned": "Choose a model",
@@ -562,8 +562,7 @@
             "doubao": "Doubao",
             "deepseek": "DeepSeek",
             "gemini": "Gemini",
-            "anthropic": "Claude",
-            "orcarouter": "OrcaRouter"
+            "anthropic": "Claude"
           },
           "pdfNativeTag": "PDF Native",
           "pdfImageTag": "PDF Vision",
@@ -624,68 +623,8 @@
               "invalidRequest": "Invalid request. Try again."
             }
           },
-          "orca": {
-            "authorize": "Authorize",
-            "reauthorize": "Reauthorize",
-            "authorized": "Authorized",
-            "authorizationHint": "Authorize to fill in your key automatically, or enter it manually.",
-            "catalogConnectHint": "Authorize or enter an API key to fetch available models.",
-            "noCredential": "Sign in to OrcaRouter or enter an API key first",
-            "or": "or",
-            "apiKeyTitle": "OrcaRouter - API",
-            "apiKeyHint": "Paste an existing OrcaRouter API key. It is stored only in this browser.",
-            "apiKeyLabel": "OrcaRouter API key",
-            "signInTitle": "OrcaRouter - Auth",
-            "signInHint": "Sign in and authorize on OrcaRouter, then return here automatically.",
-            "emailLabel": "Email (optional)",
-            "emailPlaceholder": "you@example.com",
-            "connectAction": "Connect with OrcaRouter",
-            "connected": "Connected to OrcaRouter",
-            "clearKey": "Clear key",
-            "hideKey": "Hide API key",
-            "showKey": "Show API key",
-            "manageKeys": "Manage authorized apps",
-            "saveHint": "Settings stay in this browser. Fetch the model list after connecting.",
-            "needsReauth": "OrcaRouter rejected this key. Sign in again or paste a new key.",
-            "reauth": "Sign in again",
-            "reauthRequired": "Sign-in required",
-            "modelSelectorTitle": "Model",
-            "modelPlaceholder": "Choose a model",
-            "modelSearch": "Search models",
-            "modelEmpty": "No compatible models",
-            "catalogLive": "Live catalog",
-            "catalogCount": "{count} compatible models",
-            "catalogRefresh": "Refresh",
-            "capabilityImage": "image input",
-            "errors": {
-              "missingKey": "Enter an OrcaRouter API key.",
-              "invalidKey": "That API key is not usable. Check for line breaks or extra spaces.",
-              "signInDenied": "The authorization request was denied.",
-              "signInStateMismatch": "The returned state did not match this sign-in attempt.",
-              "signInExpired": "This authorization has expired or was already used. Return to settings to sign in again.",
-              "signInScope": "OrcaRouter granted a different scope than requested.",
-              "signInRateLimited": "Too many sign-ins. Reuse the saved key or try again later.",
-              "signInTimeout": "The sign-in timed out. Start again.",
-              "signInCancelled": "Sign-in cancelled.",
-              "signInNetwork": "Could not reach OrcaRouter. Check the network and try again.",
-              "signInUnavailable": "OrcaRouter sign-in is unavailable. Please try again later."
-            },
-            "catalogStatus": {
-              "idle": "Not fetched",
-              "ready": "Live catalog",
-              "error": "Fetch failed"
-            },
-            "catalogIdle": "Fetch models to choose your text assistant. Models with image support can also be assigned to PDF parsing above.",
-            "catalogFailed": "Could not fetch models. Check your credentials and retry. Your saved model settings are unchanged.",
-            "redirecting": "Opening OrcaRouter…",
-            "callbackTitle": "Connecting to OrcaRouter",
-            "callbackProgress": "Verifying your authorization. Please wait.",
-            "callbackFailed": "Sign-in could not be completed",
-            "returnToSettings": "Return to AI settings"
-          }
-        },
-        "catalogDescription": "Configure one API key per provider, use built-in models or fetch more from the provider, then assign them to writing (polish, AI assistant & Markdown import) and PDF parsing.",
-        "textDescription": "Polish · AI assistant · Markdown import"
+          "clearKey": "Clear API key"
+        }
       }
     },
     "templates": {

@@ -327,9 +327,11 @@ async function runAIExtraction(params: {
   }
 
   let payloadJson: unknown = undefined;
+  let outputText = "";
   try {
     payloadJson = await readBoundedResponseJson(response);
-    return parseJsonPayload(readAIOutput(connection.protocol, payloadJson));
+    outputText = readAIOutput(connection.protocol, payloadJson);
+    return parseJsonPayload(outputText);
   } catch (error) {
     if (error instanceof ResumeImportError) throw error;
     if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) throw error;
@@ -337,9 +339,15 @@ async function runAIExtraction(params: {
   } finally {
     if (isOfficial && authUserId) {
       usageSettled = true;
+      const fallbackOutputEstimate = outputText ? Math.ceil(outputText.length / 2) : 0;
       recordOfficialAIUsage(
         authUserId,
-        extractInputTokenUsage(connection.protocol, payloadJson, estimatedTokens),
+        extractInputTokenUsage(
+          connection.protocol,
+          payloadJson,
+          estimatedTokens,
+          fallbackOutputEstimate
+        ),
         {
           dateUtc: quotaStatus?.dateUtc,
           reservedInputTokens: estimatedTokens,

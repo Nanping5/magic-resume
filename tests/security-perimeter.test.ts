@@ -157,8 +157,17 @@ test("getClientIp prefers X-Forwarded-For over spoofed X-Real-IP in reverse-prox
   });
   assert.equal(getClientIp(multiHop), "198.51.100.42");
 
-  // Explicit x-real-ip mode still honors X-Real-IP
+  // When X-Forwarded-For is absent in reverse-proxy mode, do NOT fall back to spoofable X-Real-IP
   delete process.env.TRUST_PROXY_HOPS;
+  const noXffReq = new Request("http://localhost/api/test", {
+    headers: {
+      "x-real-ip": "5.6.7.8",
+      "x-nam-client-ip": "203.0.113.88",
+    },
+  });
+  assert.equal(getClientIp(noXffReq), "203.0.113.88");
+
+  // Explicit x-real-ip mode still honors X-Real-IP
   process.env.TRUST_PROXY = "x-real-ip";
   assert.equal(getClientIp(req), "5.6.7.8");
 });
@@ -636,9 +645,11 @@ test("handlePdfExportRequest returns 400/413 for bad/oversized input, sanitizes 
   const {
     buildRenderHtml,
     resolveLocalResumeFont,
+    sanitizeExportCss,
+    sanitizeExportHtml,
   } = await import("../src/lib/server/pdf-export");
 
-  // HTML/CSS sanitization strips script breakout, iframe, event handlers, @import, and untrusted Host origin
+  // HTML/CSS sanitization strips script breakout, iframe, event handlers, @import, and nested reconstructions
   const rendered = buildRenderHtml({
     content: `<div id="resume-preview" onclick="evil()"><script>alert(1)</script><iframe src="http://169.254.169.254"></iframe>Safe</div>`,
     styles: `body{color:#000}</style><script>fetch('http://169.254.169.254')</script><style>@import url('http://evil.com/x.css');`,
@@ -651,6 +662,13 @@ test("handlePdfExportRequest returns 400/413 for bad/oversized input, sanitizes 
   assert.doesNotMatch(rendered, /@import\b/i);
   assert.doesNotMatch(rendered, /169\.254\.169\.254/);
   assert.ok(rendered.includes("Safe"));
+
+  const nestedCss = sanitizeExportCss("body{} </st</style>yle><scr<script></script>ipt>alert(1)</script>");
+  assert.doesNotMatch(nestedCss, /<\/style/i);
+  assert.doesNotMatch(nestedCss, /<script/i);
+  const nestedHtml = sanitizeExportHtml("<scr<script></script>ipt>alert(1)</script><if<iframe/>rame src=x>");
+  assert.doesNotMatch(nestedHtml, /<script/i);
+  assert.doesNotMatch(nestedHtml, /<iframe/i);
 
   // Local resume font resolver serves valid font regardless of HTTPS/HTTP host and blocks traversal
   const fontHit = resolveLocalResumeFont(
@@ -803,6 +821,26 @@ test("server.mjs resolveStaticFile blocks prefix collision, symlink escape, and 
   assert.equal(resolveStaticFile("/escape-link.txt", root), null);
   assert.equal(resolveStaticFile("/%c0", root), null);
   assert.equal(resolveStaticFile("/ok.txt%00.png", root), null);
+
+  // Client disconnect must abort request.signal when response closes prematurely
+  const serverMod = (await import("../server.mjs")) as Record<string, unknown>;
+  const bindAbort = serverMod.bindRequestAbortController as
+    | ((res: { writableEnded?: boolean; once: (e: string, fn: () => void) => void; off: (e: string, fn: () => void) => void }) => { signal: AbortSignal; cleanup: () => void })
+    | undefined;
+  assert.equal(typeof bindAbort, "function", "server.mjs must export bindRequestAbortController");
+
+  const { EventEmitter } = await import("node:events");
+  const fakeResAbort = Object.assign(new EventEmitter(), { writableEnded: false });
+  const bound1 = bindAbort!(fakeResAbort);
+  assert.equal(bound1.signal.aborted, false);
+  fakeResAbort.emit("close");
+  assert.equal(bound1.signal.aborted, true, "premature res close must abort request signal");
+
+  const fakeResNormal = Object.assign(new EventEmitter(), { writableEnded: true });
+  const bound2 = bindAbort!(fakeResNormal);
+  fakeResNormal.emit("close");
+  assert.equal(bound2.signal.aborted, false, "normal finished close must not abort");
+  bound2.cleanup();
 });
 
 // =========================================================================

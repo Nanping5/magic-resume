@@ -149,6 +149,24 @@ function tryServeStatic(req, res, url) {
   return true;
 }
 
+export function bindRequestAbortController(res) {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  };
+  res.once("close", onClose);
+  const cleanup = () => {
+    if (typeof res.off === "function") {
+      res.off("close", onClose);
+    } else if (typeof res.removeListener === "function") {
+      res.removeListener("close", onClose);
+    }
+  };
+  return { signal: controller.signal, cleanup };
+}
+
 function appendSetCookie(res, value) {
   const existing = res.getHeader("set-cookie");
   if (!existing) {
@@ -196,9 +214,11 @@ async function startServer() {
 
       const method = (req.method || "GET").toUpperCase();
       const hasBody = method !== "GET" && method !== "HEAD";
+      const { signal, cleanup: cleanupAbort } = bindRequestAbortController(res);
       const init = {
         method,
         headers: toHeaders(req.headers, req.socket?.remoteAddress),
+        signal,
       };
 
       if (hasBody) {
@@ -207,7 +227,16 @@ async function startServer() {
       }
 
       const request = new Request(url, init);
-      const response = await serverEntry.fetch(request);
+      let response;
+      try {
+        response = await serverEntry.fetch(request);
+      } catch (err) {
+        cleanupAbort();
+        if (signal.aborted && res.destroyed) {
+          return;
+        }
+        throw err;
+      }
 
       res.statusCode = response.status;
       response.headers.forEach((value, key) => {
@@ -219,12 +248,14 @@ async function startServer() {
       });
 
       if (method === "HEAD" || !response.body) {
+        cleanupAbort();
         res.end();
         return;
       }
 
       const bodyStream = Readable.fromWeb(response.body);
       pipeline(bodyStream, res, (err) => {
+        cleanupAbort();
         if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
           console.error("Response stream error:", err.message);
           if (!res.destroyed) {

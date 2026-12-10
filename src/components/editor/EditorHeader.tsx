@@ -184,7 +184,11 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
               type="button"
               onClick={() => {
                 if (syncStatus === "error") {
-                  void retryCloudSync();
+                  if (syncError === "conflict") {
+                    window.location.reload();
+                  } else {
+                    void retryCloudSync();
+                  }
                 }
               }}
               aria-label={
@@ -246,8 +250,9 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
       ) : (
         <div className="flex items-center justify-between px-6 h-full pr-2">
           <div className="flex items-center space-x-4 scrollbar-hide">
-            <motion.div
-              className="flex items-center space-x-2 shrink-0 cursor-pointer"
+            <motion.button
+              type="button"
+              className="flex items-center space-x-2 shrink-0 cursor-pointer bg-transparent border-0 p-0"
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => {
@@ -255,7 +260,7 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
               }}
             >
               <span className="text-lg font-semibold">{t("common.title")}</span>
-            </motion.div>
+            </motion.button>
 
             <span className="text-muted-foreground/30 hidden md:inline-block font-light">/</span>
 
@@ -284,7 +289,11 @@ export function EditorHeader({ isMobile }: EditorHeaderProps) {
                     type="button"
                     onClick={() => {
                       if (syncStatus === "error") {
-                        void retryCloudSync();
+                        if (syncError === "conflict") {
+                          window.location.reload();
+                        } else {
+                          void retryCloudSync();
+                        }
                       }
                     }}
                     className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ml-2 ${

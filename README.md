@@ -1,193 +1,93 @@
 <div align="center">
 
-# ✨ Magic Resume ✨
+# Nam Resume (Nam简历)
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 ![TanStack Start](https://img.shields.io/badge/TanStack_Start-latest-black)
-![Framer Motion](https://img.shields.io/badge/Framer_Motion-10.0-purple)
-
-<a href="https://trendshift.io/repositories/13077" target="_blank"><img src="https://trendshift.io/api/badge/repositories/13077" alt="Magic Resume | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-<a href="https://hellogithub.com/repository/JOYCEQL/magic-resume" target="_blank"><img src="https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=51a0f545d0964a47a173794478119ec7&claim_uid=qMBAYh4ZFCgViJI" alt="Featured｜HelloGitHub" style="width: 250px; height: 54px;" width="250" height="54" /></a>
+![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)
 
 [简体中文](./README.zh-CN.md) | English
 
 </div>
 
-Magic Resume is a modern online resume editor that makes creating professional resumes simple and enjoyable. Built with TanStack Start and Framer Motion, it supports real-time preview and custom themes.
+Nam Resume is a cloud-synced AI resume platform built with TanStack Start, React, Tailwind CSS, Tiptap, and SQLite. It provides per-account isolated cloud resume storage, curated professional templates, an AI writing assistant powered by ResumeSkills, PDF/image/Markdown resume import, and self-hosted Chromium PDF/PNG export.
 
-## 💖 Sponsors
+## Screenshots
 
-<p align="center">
-  <a href="https://app.offerin.cn/r/aff_Wsk_9WRpwPmN">
-    <img src="./images/offerin-banner.png" alt="Sponsored by Offerin AI - AI interview and assessment assistant" width="100%" />
-  </a>
-</p>
+![Nam Resume Editor](./public/web-shot.png)
 
-<table>
-  <tr>
-    <td width="324" align="center" valign="middle">
-      <a href="https://www.rapidproxy.io/?ref=ma">
-        <img src="./images/rapidproxy-banner.jpg" alt="Rapidproxy global residential proxies. Save 10% with RAPID10." width="300" />
-      </a>
-    </td>
-    <td valign="middle">
-      <p><a href="https://www.rapidproxy.io/?ref=ma"><strong>Rapidproxy</strong></a> · Global Residential Proxies</p>
-      <p>Offers 90M+ residential IPs across 195+ countries and regions for data collection, automation, and access to regional content. Supports HTTP(S), SOCKS5, IP rotation, sticky sessions, and concurrent requests at scale. Purchased bandwidth never expires.</p>
-      <p>Use code <code>RAPID10</code> for <strong>10% off</strong> &nbsp;·&nbsp; <a href="https://www.rapidproxy.io/?ref=ma"><strong>Try Rapidproxy →</strong></a></p>
-    </td>
-  </tr>
-</table>
+## Features
 
-### ❤️ Individual Sponsors
+- **Account-Isolated Cloud Storage**: Username/password authentication with raster CAPTCHA, HttpOnly JWT sessions, token revocation on sign-out, optimistic concurrency locking, and SQLite persistence.
+- **Live WYSIWYG Editor & Templates**: 9 built-in resume templates with custom theme colors, typography, spacing, section ordering, auto-one-page fitting, and real-time A4 pagination guides.
+- **AI Writing Assistant & Polish**: Built-in Official AI slot support (with daily input/output/request quotas) plus BYOK support for OpenAI, Anthropic, Gemini, DeepSeek, Qwen, and Doubao.
+- **Multi-Format Import**: Import from PDF (native PDF, MinerU v4 OCR pipeline, or rendered page images), resume screenshots, Markdown, or JSON.
+- **Multi-Format Export**: Self-hosted headless Chromium server-side PDF & long-image export, plus JSON and Markdown export.
+- **Bilingual & Responsive**: Full Chinese (`zh`) and English (`en`) UI with responsive desktop and mobile workbenches.
 
-<sub>If you sponsored this project but are not listed here, please contact me.</sub>
+## Tech Stack
 
-<p align="center">
-  <a href="https://github.com/fbitalk"><img src="./images/sponsors/fbitalk.svg" width="64" height="64" alt="@fbitalk" title="@fbitalk" /></a>
-  &nbsp;&nbsp;
-  <a href="https://github.com/yj147"><img src="./images/sponsors/yj147.svg" width="64" height="64" alt="@yj147" title="@yj147" /></a>
-  &nbsp;&nbsp;
-  <a href="https://github.com/someone1128"><img src="./images/sponsors/someone1128.svg" width="64" height="64" alt="@someone1128" title="@someone1128" /></a>
-</p>
+- TanStack Start / TanStack Router / Vite
+- React 18, TypeScript, Tailwind CSS, Framer Motion, Shadcn/ui
+- Tiptap rich text editor, Zustand state management
+- Node.js `node:sqlite`, Puppeteer/Chromium, Sharp
 
-## 📸 Screenshots
+## Quick Start
 
-<img width="1920" height="1440" alt="336_1x_shots_so" src="https://github.com/user-attachments/assets/18969a17-06f8-4a4b-94eb-284ba8442620" />
-
-
-## ✨ Features
-
-- 🚀 Built with TanStack Start
-- 💫 Smooth animations (Framer Motion)
-- 🎨 Custom theme support
-- 📱 Responsive design
-- 🌙 Dark mode
-- 📤 Export to PDF
-- 🔄 Real-time preview
-- 💾 Auto-save
-- 🔒 Local storage
-
-## 🛠️ Tech Stack
-
-- TanStack Start
-- TypeScript
-- Motion
-- Tiptap
-- Tailwind CSS
-- Zustand
-- Shadcn/ui
-- Lucide Icons
-
-## 🚀 Quick Start
-
-1. Clone the project
-
-```bash
-git clone git@github.com:JOYCEQL/magic-resume.git
-cd magic-resume
-```
-
-2. Install dependencies
+1. Install dependencies:
 
 ```bash
 pnpm install
 ```
 
-3. Start development server
+2. Configure environment variables:
+
+```bash
+cp .env.example .env
+# Set JWT_SECRET to a strong random secret (at least 32 characters)
+```
+
+3. Start the development server:
 
 ```bash
 pnpm dev
 ```
 
-4. Open browser and visit `http://localhost:3000`
+4. Open `http://localhost:3000`.
 
-### OrcaRouter (optional AI provider)
-
-Select OrcaRouter in AI Providers, register through the [Magic Resume referral link](https://www.orcarouter.ai/ref/ref_54dd337f5d343624a551), then sign in with OrcaRouter or enter your own API key. Fetch the model list, select a model, and test the connection.
-
-This is a partner referral link. Magic Resume may earn a commission on eligible usage by referred sign-ups. Other providers remain available. OAuth sign-in also carries the same referral code for new sign-ups during authorization.
-
-App usage attribution is separate from sign-up referral attribution. Obtain the real `app_id` from the partner console's Integration page, set `VITE_ORCA_APP_ID` at build time, and register the exact deployment callback URL, such as `https://magicv.art/auth/orcarouter/callback`. Local development uses `http://localhost:3000/auth/orcarouter/callback`. Without an `app_id`, app usage attribution is not configured. This variable is a public application identifier, never an API key. See the [OrcaRouter partner app documentation](https://docs.orcarouter.ai/getting-started/sign-in-with-orcarouter#verified-apps-partners).
-
-For local development, set `VITE_ORCA_APP_ID` in `.env.local` and restart the dev server. For GitHub Actions, add the repository variable under **Settings → Secrets and variables → Actions → Variables**; both Cloudflare and Docker publishing pass it at build time. Docker Compose reads the build argument from the shell or `.env`. For a direct build, use `docker build --build-arg VITE_ORCA_APP_ID="$VITE_ORCA_APP_ID" -t magic-resume .`. This identifier is embedded in the frontend build; setting it only on a running container has no effect. Leave it unset until the real value is available.
-
-## 📦 Build and Deploy
+## Build & Production Deployment
 
 ```bash
 pnpm build
+pnpm start
 ```
-
-### AI provider networking
-
-Cloudflare Workers use the platform's native `fetch` and do not need an application-level proxy. For Node.js or Docker deployments in regions that cannot directly reach OpenAI, Gemini, or Anthropic, set `AI_PROXY_URL`. `HTTPS_PROXY` and `HTTP_PROXY` are also supported as fallbacks.
-
-```bash
-AI_PROXY_URL=http://127.0.0.1:7890
-```
-
-DeepSeek, Qwen, and Doubao continue to use a direct connection.
-
-
-## 🐳 Docker Deployment
 
 ### Docker Compose
 
-1. Ensure you have Docker and Docker Compose installed
-
-2. Run the following command in the project root directory:
+1. Create `.env` from `.env.example` and configure a strong `JWT_SECRET` (required in production) plus optional Official AI / MinerU / reverse-proxy variables (`TRUST_PROXY`, `TRUST_PROXY_HOPS`, `VITE_SITE_URL`).
+2. Start the container:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-This will:
+When deploying behind Nginx/Caddy/Cloudflare HTTPS reverse proxies, set `TRUST_PROXY=reverse-proxy` (or `cloudflare` / `x-real-ip`) and configure your proxy to overwrite untrusted `X-Forwarded-Proto` / `X-Real-IP` headers.
 
-- Automatically build the application image
-- Start the container in the background
+### AI Provider Networking
 
+- Server-side outbound requests validate destination URLs and resolved IPs against private/loopback/link-local/metadata ranges (SSRF protection).
+- For self-hosted local OpenAI-compatible gateways during private deployments, explicitly set `ALLOW_PRIVATE_AI_ENDPOINTS=true` (this does not weaken MinerU or image-proxy public-endpoint enforcement).
+- See [docs/pdf-import.md](./docs/pdf-import.md) for PDF & MinerU import setup details.
 
-## 📝 License and Usage Restrictions
+## Verification & Testing
 
-The source code of this project is released under the **Apache 2.0** license with an additional **non-commercial use restriction**:
+```bash
+pnpm exec tsc --noEmit --incremental false
+pnpm test:ai
+pnpm build
+pnpm test:mobile
+```
 
-- **Free for Personal Use**: Free to use purely for personal, non-commercial purposes (e.g., personal learning, creating your own resume).
-- **Commercial Use Prohibited**: The project may not be used for any commercial purpose, including providing it as a paid or profit-generating service (such as SaaS/PaaS), enterprise commercial operations, resale, or secondary commercial development, **regardless of whether the source code has been modified**.
+## License
 
-Please see the [LICENSE](LICENSE) file for detailed terms.
-
-## 🗺️ Roadmap
-
-- [x] AI-assisted writing
-- [x] Multi-language support
-- [ ] Support for more resume templates
-- [x] Support for more export formats
-- [x] Import PDF, Markdown, etc.
-- [x] Custom model
-- [x] Auto one page
-- [ ] Online resume hosting
-
-## 📈 Star History
-
-<a href="https://star-history.com/#JOYCEQL/magic-resume&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=JOYCEQL/magic-resume&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=JOYCEQL/magic-resume&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=JOYCEQL/magic-resume&type=Date" />
- </picture>
-</a>
-
-## 📞 Contact
-
-You can follow the latest updates via:
-
-- Author: Siyue
-- X: @GuangzhouY81070
-- Discord: Join our community https://discord.gg/9mWgZrW3VN
-- Email: 18806723365@163.com
-
-
-- Project Homepage: https://github.com/JOYCEQL/magic-resume
-
-## 🌟 Support
-
-If you find this project helpful, please give it a star ⭐️
+Apache-2.0. Based on open-source Magic Resume.

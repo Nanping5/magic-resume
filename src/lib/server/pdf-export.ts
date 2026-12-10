@@ -149,18 +149,32 @@ export function resolveLocalResumeFont(
   return null;
 }
 
+function runToFixedPoint(input: string, transform: (value: string) => string): string {
+  let prev = input;
+  for (let i = 0; i < 8; i += 1) {
+    const next = transform(prev);
+    if (next === prev) return next;
+    prev = next;
+  }
+  return prev;
+}
+
 /**
  * Strips style breakout, external @import rules, and legacy scriptable CSS expressions.
  */
 export function sanitizeExportCss(css: string): string {
   if (!css) return "";
-  return css
-    .replace(/<\/\s*style[^>]*>/gi, "")
-    .replace(/<\s*script\b[\s\S]*?<\/\s*script\s*>/gi, "")
-    .replace(/<\s*\/?\s*(?:script|iframe|object|embed|meta|base|link)\b[^>]*>/gi, "")
-    .replace(/@import\b[^;{}]*(?:;|$)/gi, "")
-    .replace(/expression\s*\(/gi, "/*blocked*/(")
-    .replace(/javascript\s*:/gi, "blocked:");
+  const stripped = runToFixedPoint(css, (value) =>
+    value
+      .replace(/<\/\s*style[^>]*>/gi, "")
+      .replace(/<\s*script\b[\s\S]*?<\/\s*script\s*>/gi, "")
+      .replace(/<\s*\/?\s*(?:script|iframe|object|embed|meta|base|link)\b[^>]*>/gi, "")
+      .replace(/@import\b[^;{}]*(?:;|$)/gi, "")
+      .replace(/expression\s*\(/gi, "/*blocked*/(")
+      .replace(/javascript\s*:/gi, "blocked:")
+  );
+  // Prevent any residual `</` sequence from closing the enclosing <style> element.
+  return stripped.replace(/<\//g, "<\\/");
 }
 
 /**
@@ -169,16 +183,18 @@ export function sanitizeExportCss(css: string): string {
  */
 export function sanitizeExportHtml(html: string): string {
   if (!html) return "";
-  return html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<\s*(script|iframe|object|embed|noscript|foreignobject)\b[\s\S]*?<\/\s*\1\s*>/gi, "")
-    .replace(/<\s*\/?\s*(script|iframe|object|embed|meta|base|link|form|noscript|foreignobject)\b[^>]*>/gi, "")
-    .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/\s+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(
-      /(\b(?:href|src|xlink:href|action|formaction)\s*=\s*["']?)\s*(?:javascript|vbscript|data\s*:\s*text\/html|data\s*:\s*application\/xhtml)/gi,
-      "$1about:blank#"
-    );
+  return runToFixedPoint(html, (value) =>
+    value
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<\s*(script|iframe|object|embed|noscript|foreignobject)\b[\s\S]*?<\/\s*\1\s*>/gi, "")
+      .replace(/<\s*\/?\s*(script|iframe|object|embed|meta|base|link|form|noscript|foreignobject)\b[^>]*>/gi, "")
+      .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\s+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(
+        /(\b(?:href|src|xlink:href|action|formaction)\s*=\s*["']?)\s*(?:javascript|vbscript|data\s*:\s*text\/html|data\s*:\s*application\/xhtml)/gi,
+        "$1about:blank#"
+      )
+  );
 }
 
 async function resolveChromeExecutable(): Promise<string | null> {

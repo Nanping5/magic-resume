@@ -73,7 +73,7 @@ export interface AIModelProfile extends AIConnection {
   authMethod?: AIAuthMethod;
   /** Monotonic credential generation; protects reauthentication from stale failures. */
   generation?: number;
-  /** Set when OrcaRouter refused this exact credential generation. */
+  /** Set when an upstream provider refused this exact credential generation. */
   needsReauth?: boolean;
 }
 
@@ -530,7 +530,7 @@ export const supportsAuthMethod = (
   method: AIAuthMethod,
 ) => providerAuthMethods(provider).includes(method);
 
-/** Both OrcaRouter entries share one credential and one inference adapter. */
+/** Resolves the effective auth method for a provider profile. */
 export const profileAuthMethod = (
   profile: Pick<AIModelProfile, "provider" | "authMethod">,
 ): AIAuthMethod => {
